@@ -5,12 +5,13 @@ import { downloadLayoutPng, downloadLayoutSvg } from '../lib/exportUtils';
 import type { LayoutDocument } from '../lib/types';
 
 interface ExportBarProps {
+  loading: boolean;
   doc: LayoutDocument;
   exportLabel: string;
   customFonts: CustomFontRecord[];
 }
 
-export function ExportBar({ doc, exportLabel, customFonts }: ExportBarProps) {
+export function ExportBar({ loading, doc, exportLabel, customFonts }: ExportBarProps) {
   const [busy, setBusy] = useState<'png' | 'svg' | null>(null);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
@@ -83,7 +84,7 @@ export function ExportBar({ doc, exportLabel, customFonts }: ExportBarProps) {
         <button
           type="button"
           onClick={handleDownloadPng}
-          disabled={doc.hasClip || busy !== null}
+          disabled={loading || doc.hasClip || busy !== null}
           className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md text-xs font-semibold bg-[#19232C] text-white hover:bg-[#273542] disabled:bg-[#9BA3B0] disabled:text-white/90 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C] focus-visible:ring-offset-1"
         >
           <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -93,7 +94,7 @@ export function ExportBar({ doc, exportLabel, customFonts }: ExportBarProps) {
         <button
           type="button"
           onClick={handleDownloadSvg}
-          disabled={doc.hasClip || busy !== null}
+          disabled={loading || doc.hasClip || busy !== null}
           className="sm:w-44 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md text-xs font-semibold bg-white border border-[#CBD5E1] text-[#19232C] hover:border-[#19232C] disabled:opacity-55 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C] focus-visible:ring-offset-1"
         >
           <FileCode2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -102,7 +103,7 @@ export function ExportBar({ doc, exportLabel, customFonts }: ExportBarProps) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#53627A]">
-        <span>Exports the current artboard at 1080 × 1350 with standalone SVG shapes.</span>
+        <span>SVG includes font files and cropped images. Choose PNG to flatten the post.</span>
         {notice && (
           <span
             role="status"

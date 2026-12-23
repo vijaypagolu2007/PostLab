@@ -1,3 +1,4 @@
+import { assetStore } from './assetStore';
 import type { ImageAspectPreset, ImageFitMode, TextAlignMode } from './types';
 
 export type SupportedImageMime = 'image/png' | 'image/jpeg' | 'image/webp';
@@ -358,7 +359,7 @@ export function computeImagePlacement(options: ImagePlacementOptions): ImagePlac
 }
 
 function openImageDb(): Promise<IDBDatabase | null> {
-  if (typeof window === 'undefined' || typeof window.indexedDB === 'undefined') {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) {
     return Promise.resolve(null);
   }
   return new Promise((resolve) => {
@@ -410,119 +411,8 @@ function sanitizeImageRecord(raw: unknown): ImageRecord | null {
   };
 }
 
-function loadFromLocalStorageFallback(): ImageRecord[] {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(LS_FALLBACK_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map(sanitizeImageRecord)
-      .filter((r): r is ImageRecord => r !== null);
-  } catch {
-    return [];
-  }
-}
-
-function saveToLocalStorageFallback(records: ImageRecord[]): boolean {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return false;
-    const total = records.reduce((s, r) => s + r.sizeBytes, 0);
-    if (total > LS_FALLBACK_MAX_BYTES) return false;
-    window.localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(records));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function loadStoredImages(): Promise<ImageRecord[]> {
-  const db = await openImageDb();
-  if (!db) {
-    return loadFromLocalStorageFallback();
-  }
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const store = tx.objectStore(IDB_STORE);
-      const req = store.getAll();
-      req.onsuccess = () => {
-        db.close();
-        const rows = Array.isArray(req.result) ? req.result : [];
-        const clean = rows
-          .map(sanitizeImageRecord)
-          .filter((r): r is ImageRecord => r !== null)
-          .sort((a, b) => a.uploadedAt - b.uploadedAt);
-        resolve(clean);
-      };
-      req.onerror = () => {
-        db.close();
-        resolve(loadFromLocalStorageFallback());
-      };
-    } catch {
-      db.close();
-      resolve(loadFromLocalStorageFallback());
-    }
-  });
-}
-
-export async function saveStoredImage(
-  record: ImageRecord,
-  currentList: ImageRecord[],
-): Promise<boolean> {
-  const db = await openImageDb();
-  if (!db) {
-    return saveToLocalStorageFallback([...currentList.filter((r) => r.id !== record.id), record]);
-  }
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      const store = tx.objectStore(IDB_STORE);
-      store.put(record);
-      tx.oncomplete = () => {
-        db.close();
-        resolve(true);
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve(
-          saveToLocalStorageFallback([...currentList.filter((r) => r.id !== record.id), record]),
-        );
-      };
-    } catch {
-      db.close();
-      resolve(
-        saveToLocalStorageFallback([...currentList.filter((r) => r.id !== record.id), record]),
-      );
-    }
-  });
-}
-
-export async function deleteStoredImage(
-  id: string,
-  remainingList: ImageRecord[],
-): Promise<boolean> {
-  const db = await openImageDb();
-  if (!db) {
-    return saveToLocalStorageFallback(remainingList);
-  }
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      const store = tx.objectStore(IDB_STORE);
-      store.delete(id);
-      tx.oncomplete = () => {
-        db.close();
-        resolve(true);
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve(saveToLocalStorageFallback(remainingList));
-      };
-    } catch {
-      db.close();
-      resolve(saveToLocalStorageFallback(remainingList));
-    }
-  });
-}
+export const {
+  load: loadStoredImages,
+  save: saveStoredImage,
+  remove: deleteStoredImage,
+} = assetStore(openImageDb, IDB_STORE, LS_FALLBACK_KEY, LS_FALLBACK_MAX_BYTES, sanitizeImageRecord);

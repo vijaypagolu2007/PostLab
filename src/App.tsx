@@ -1,5 +1,5 @@
 import { RotateCcw } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArtboardPreview } from './components/ArtboardPreview';
 import { EditorPanel } from './components/EditorPanel';
 import { ExportBar } from './components/ExportBar';
@@ -17,11 +17,13 @@ import {
 import {
   clonePresetSeed,
   createBlock,
-  loadWorkspace,
+  openWorkspace,
+  canReleaseAsset,
+  imageIds,
+  STORAGE_KEY,
   postHasHighlight,
-  postStatesEqual,
-  PRESET_SEEDS,
-  saveWorkspace,
+  presetChanged,
+  saveDrafts,
 } from './lib/defaults';
 import { createCanvasMeasurer, ensureArtboardFontsLoaded } from './lib/fontMetrics';
 import {
@@ -43,10 +45,15 @@ import type {
 } from './lib/types';
 
 export default function App() {
-  const [workspace, setWorkspace] = useState<WorkspaceStore>(() => loadWorkspace());
+  const [session] = useState(openWorkspace);
+  const [workspace, setWorkspace] = useState<WorkspaceStore>(session.initial);
+  const candidates = useRef(new Set<string>());
+  const [hasSaved, setHasSaved] = useState(!!session.snapshot);
+  const [draftError, setDraftError] = useState(session.snapshot === undefined ? 'Cannot read local drafts. Changes are temporary.' : '');
+  const [assetError, setAssetError] = useState('');
+  const [assetsReady, setAssetsReady] = useState(false);
   const [customFonts, setCustomFonts] = useState<CustomFontRecord[]>([]);
   const [storedImages, setStoredImages] = useState<ImageRecord[]>([]);
-  const [savedOk, setSavedOk] = useState<boolean>(true);
   const [confirmingReset, setConfirmingReset] = useState<boolean>(false);
   const [loadedFontKey, setLoadedFontKey] = useState<string>('');
   const [previewFit, setPreviewFit] = useState<boolean>(true);
@@ -58,14 +65,20 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    loadCustomFonts().then(async (records) => {
-      if (!active || records.length === 0) return;
-      await Promise.all(records.map((rec) => registerCustomFontFace(rec)));
-      if (active) setCustomFonts(records);
-    });
-    loadStoredImages().then((records) => {
-      if (!active || records.length === 0) return;
-      setStoredImages(records);
+    const report = () => {
+      if (active) setAssetError('Some local images or fonts could not be loaded.');
+    };
+    Promise.all([
+      loadCustomFonts().then(async (records) => {
+        const loaded = await Promise.all(records.map(registerCustomFontFace));
+        if (loaded.includes(false)) report();
+        if (active) setCustomFonts((prev) => [...records, ...prev]);
+      }).catch(report),
+      loadStoredImages().then((records) => {
+        if (active) setStoredImages((prev) => [...records, ...prev]);
+      }).catch(report),
+    ]).then(() => {
+      if (active) setAssetsReady(true);
     });
     return () => {
       active = false;
@@ -97,11 +110,40 @@ export default function App() {
   );
 
   useEffect(() => {
-    setSavedOk(saveWorkspace(workspace));
-  }, [workspace]);
+    const check = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY || event.key === null) {
+        setDraftError('Local drafts changed elsewhere. Export unsaved work before reloading.');
+      }
+    };
+    window.addEventListener('storage', check);
+    return () => window.removeEventListener('storage', check);
+  }, []);
+
+  useEffect(() => {
+    if (workspace === session.initial) {
+      candidates.current = imageIds(workspace);
+      return;
+    }
+    const error = saveDrafts(session, workspace);
+    setDraftError(error);
+    if (error) return;
+    setHasSaved(true);
+
+    // Only collect known releases after a durable save, never arbitrary records
+    // found during startup (another tab may be midway through an upload).
+    const referenced = imageIds(workspace);
+    for (const id of candidates.current) {
+      if (referenced.has(id) || !canReleaseAsset(session, id)) continue;
+      void deleteStoredImage(id, () => canReleaseAsset(session, id)).then((removed) => {
+        if (removed) setStoredImages((prev) => prev.filter((img) => img.id !== id));
+        else setAssetError('An unused image could not be removed from local storage.');
+      });
+    }
+    candidates.current = referenced;
+  }, [session, workspace]);
 
   const isDirtyPreset = useMemo(
-    () => !postStatesEqual(activeState, PRESET_SEEDS[activePresetId]),
+    () => presetChanged(activeState, activePresetId),
     [activeState, activePresetId],
   );
 
@@ -234,90 +276,54 @@ export default function App() {
         'Could not register this font in your browser. Try another .ttf, .otf, or .woff2 file.',
       );
     }
-    const persisted = await saveCustomFont(record, customFonts);
-    if (!persisted) {
-      setSavedOk(false);
+    if (!(await saveCustomFont(record))) {
+      unregisterCustomFontFace(record);
+      throw new Error('Font not added. Browser storage is unavailable or full.');
     }
     setCustomFonts((prev) => [...prev, record]);
     return record;
   };
 
-  const handleRemoveCustomFont = (fontId: string) => {
+  const handleRemoveCustomFont = async (fontId: string) => {
     const target = customFonts.find((f) => f.id === fontId);
-    const remaining = customFonts.filter((f) => f.id !== fontId);
-    if (target) {
-      unregisterCustomFontFace(target);
-      const customId = getCustomFontId(target);
-      setWorkspace((prev) => {
-        const nextDrafts = { ...prev.drafts };
-        for (const presetId of Object.keys(nextDrafts) as PresetId[]) {
-          const draft = nextDrafts[presetId];
-          if (draft.headlineFont === customId || draft.bodyFont === customId) {
-            nextDrafts[presetId] = {
-              ...draft,
-              headlineFont: draft.headlineFont === customId ? undefined : draft.headlineFont,
-              bodyFont: draft.bodyFont === customId ? undefined : draft.bodyFont,
-            };
-          }
-        }
-        return { ...prev, drafts: nextDrafts };
-      });
+    if (!target) return;
+    const key = getCustomFontId(target);
+    if (Object.values(workspace.drafts).some((draft) =>
+      draft.headlineFont === key || draft.bodyFont === key)) {
+      window.alert('Deselect this font in every preset before removing it.');
+      return;
     }
-    setCustomFonts(remaining);
-    void deleteCustomFont(fontId, remaining);
-  };
-
-  const isImageUsedElsewhere = (imageId: string, excludingBlockId?: string): boolean => {
-    for (const presetId of Object.keys(workspace.drafts) as PresetId[]) {
-      for (const blk of workspace.drafts[presetId].blocks) {
-        if (blk.type === 'image' && blk.id !== excludingBlockId && blk.imageId === imageId) {
-          return true;
-        }
-      }
+    if (!(await deleteCustomFont(fontId, () => canReleaseAsset(session, key)))) {
+      setAssetError('Font retained. Check saved drafts and browser storage.');
+      return;
     }
-    return false;
+    unregisterCustomFontFace(target);
+    setCustomFonts((prev) => prev.filter((f) => f.id !== fontId));
   };
 
   const handleUploadImage = async (blockId: string, file: File): Promise<void> => {
     const record = await parseAndValidateImageFile(file);
-    const persisted = await saveStoredImage(record, storedImages);
-    if (!persisted) {
-      setSavedOk(false);
+    if (!(await saveStoredImage(record))) {
+      throw new Error('Image not added. Browser storage is unavailable or full.');
     }
-
-    const prevBlock = activeState.blocks.find((b) => b.id === blockId);
-    const previousImageId = prevBlock?.type === 'image' ? prevBlock.imageId : undefined;
-
-    setStoredImages((prev) => {
-      const next = [...prev.filter((item) => item.id !== record.id), record];
-      if (previousImageId && previousImageId !== record.id && !isImageUsedElsewhere(previousImageId, blockId)) {
-        const pruned = next.filter((item) => item.id !== previousImageId);
-        void deleteStoredImage(previousImageId, pruned);
-        return pruned;
-      }
-      return next;
+    setConfirmingReset(false);
+    candidates.current.add(record.id);
+    setStoredImages((prev) => [...prev, record]);
+    // A preset switch during decoding must not redirect the upload.
+    setWorkspace((prev) => {
+      const draft = prev.drafts[activePresetId];
+      const blocks = draft.blocks.map((block) =>
+        block.id === blockId && block.type === 'image'
+          ? { ...block, imageId: record.id, fileName: record.fileName,
+              naturalWidth: record.naturalWidth, naturalHeight: record.naturalHeight,
+              zoom: 1, cropX: 0, cropY: 0 }
+          : block,
+      );
+      return { ...prev, drafts: { ...prev.drafts, [activePresetId]: { ...draft, blocks } } };
     });
-
-    handleUpdateBlock(blockId, (prev) =>
-      prev.type === 'image'
-        ? {
-            ...prev,
-            imageId: record.id,
-            fileName: record.fileName,
-            naturalWidth: record.naturalWidth,
-            naturalHeight: record.naturalHeight,
-            zoom: 1,
-            cropX: 0,
-            cropY: 0,
-          }
-        : prev,
-    );
   };
 
   const handleRemoveImage = (blockId: string) => {
-    const prevBlock = activeState.blocks.find((b) => b.id === blockId);
-    const previousImageId = prevBlock?.type === 'image' ? prevBlock.imageId : undefined;
-
     handleUpdateBlock(blockId, (prev) =>
       prev.type === 'image'
         ? {
@@ -332,12 +338,6 @@ export default function App() {
           }
         : prev,
     );
-
-    if (previousImageId && !isImageUsedElsewhere(previousImageId, blockId)) {
-      const remaining = storedImages.filter((item) => item.id !== previousImageId);
-      setStoredImages(remaining);
-      void deleteStoredImage(previousImageId, remaining);
-    }
   };
 
   const handleResetPreset = () => {
@@ -355,6 +355,13 @@ export default function App() {
     }));
   };
 
+  const missingAsset = assetsReady && (
+    [...imageIds(workspace)].some((id) => !imagesMap.has(id)) ||
+    Object.values(workspace.drafts).some((draft) =>
+      [draft.headlineFont, draft.bodyFont].some((key) =>
+        key?.startsWith('custom:') && !customFonts.some((font) => getCustomFontId(font) === key)))
+  );
+  const warning = draftError || assetError || (missingAsset ? 'A saved draft is missing an image or font. Check previews before exporting.' : '');
   const exportLabel = activeState.category.trim() || activePresetId;
 
   return (
@@ -383,7 +390,7 @@ export default function App() {
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <span className="hidden md:inline text-xs text-[#5C6B77] whitespace-nowrap">
-            {savedOk ? 'Saved locally' : 'Local storage unavailable'}
+            {warning ? '' : !assetsReady ? 'Loading assets...' : hasSaved ? 'Saved locally' : 'Local drafts'}
           </span>
 
           {confirmingReset ? (
@@ -417,11 +424,17 @@ export default function App() {
         </div>
       </header>
 
+      {warning && (
+        <div role="alert" className="sticky top-0 z-20 bg-[#FFF4F2] text-[#8A1C13] px-4 py-2 text-sm font-semibold">
+          {warning}
+        </div>
+      )}
+
       {/* Split studio */}
       <main className="flex-1 lg:min-h-0 lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(420px,465px)_1fr] items-stretch">
         <aside
           aria-label="Post editor controls"
-          className="relative order-2 lg:order-1 bg-white border-t lg:border-t-0 lg:border-r border-[#D1DAE3] lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain editor-scroll"
+          className="relative min-w-0 order-2 lg:order-1 bg-white border-t lg:border-t-0 lg:border-r border-[#D1DAE3] lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain editor-scroll"
         >
           <div className="p-5 sm:p-6 max-w-2xl mx-auto lg:max-w-none">
             <EditorPanel
@@ -447,7 +460,7 @@ export default function App() {
 
         <section
           aria-label="Live artboard preview and exports"
-          className={`order-1 lg:order-2 desk-mat px-4 py-4 sm:px-6 lg:px-8 lg:py-4 flex flex-col justify-start lg:h-full lg:min-h-0 ${
+          className={`min-w-0 order-1 lg:order-2 desk-mat px-4 py-4 sm:px-6 lg:px-8 lg:py-4 flex flex-col justify-start lg:h-full lg:min-h-0 ${
             previewFit ? 'lg:overflow-hidden' : 'lg:overflow-y-auto lg:overscroll-contain'
           }`}
         >
@@ -475,14 +488,14 @@ export default function App() {
               className={
                 previewFit
                   ? 'w-full max-w-[465px] mx-auto lg:max-w-none lg:flex-1 lg:min-h-0 lg:flex lg:items-center lg:justify-center'
-                  : 'w-full max-w-[540px] mx-auto'
+                  : 'w-full max-h-[65dvh] overflow-auto lg:max-h-none lg:overflow-visible mx-auto'
               }
             >
               <div
                 className={
                   previewFit
                     ? 'w-full lg:h-full lg:w-auto lg:max-w-full aspect-[4/5]'
-                    : 'w-full aspect-[4/5]'
+                    : 'w-[1080px] lg:w-full aspect-[4/5]'
                 }
               >
                 <ArtboardPreview doc={doc} />
@@ -490,7 +503,7 @@ export default function App() {
             </div>
 
             <div className="shrink-0">
-              <ExportBar doc={doc} exportLabel={exportLabel} customFonts={customFonts} />
+              <ExportBar loading={!assetsReady || loadedFontKey !== fontKey} doc={doc} exportLabel={exportLabel} customFonts={customFonts} />
             </div>
           </div>
         </section>

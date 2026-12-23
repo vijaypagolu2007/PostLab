@@ -102,7 +102,7 @@ function loadImageElement(href: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Failed to decode embedded image for PNG export.'));
+    img.onerror = () => reject(new Error('Failed to decode embedded image for export.'));
     img.src = href;
   });
 }
@@ -222,6 +222,37 @@ function drawPrimitive(
   }
 }
 
+// SVG clip paths alone leave the entire uploaded file recoverable. Render only
+// the frame, at up to 4x artboard density, and discard the original bytes.
+export async function prepareSvgImages(doc: LayoutDocument): Promise<LayoutDocument> {
+  const primitives: SvgPrimitive[] = [];
+  for (const p of doc.primitives) {
+    if (p.kind !== 'image') {
+      primitives.push(p);
+      continue;
+    }
+    const image = await loadImageElement(p.href);
+    const { x, y, width, height } = p.clipRect ?? p;
+    const density = Math.min(4, Math.max(1, image.naturalWidth / p.width, image.naturalHeight / p.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(width * density);
+    canvas.height = Math.ceil(height * density);
+    const ctx = canvas.getContext('2d');
+    if (!ctx || (p.clipRect?.rx && !ctx.roundRect)) {
+      throw new Error('Cannot safely crop this image in this browser. Try PNG.');
+    }
+    ctx.scale(canvas.width / width, canvas.height / height);
+    ctx.translate(-x, -y);
+    ctx.imageSmoothingQuality = 'high';
+    drawPrimitive(ctx, p, new Map([[p.href, image]]));
+    const href = canvas.toDataURL('image/png');
+    if (!href.startsWith('data:image/png;base64,')) throw new Error('Could not encode cropped image.');
+    primitives.push({ kind: 'image', x, y, width, height, href });
+    canvas.width = 0;
+  }
+  return { ...doc, primitives };
+}
+
 export async function downloadLayoutSvg(
   doc: LayoutDocument,
   label: string,
@@ -232,7 +263,7 @@ export async function downloadLayoutSvg(
   }
   await ensureDocumentFontsLoaded(doc, customFonts);
   const embeddedFontCss = await buildEmbeddedFontCss(doc, customFonts);
-  const svgString = serializeLayoutToSvg(doc, embeddedFontCss || undefined);
+  const svgString = serializeLayoutToSvg(await prepareSvgImages(doc), embeddedFontCss || undefined);
   const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
   triggerDownload(blob, getExportFilename(label, 'svg'));
 }

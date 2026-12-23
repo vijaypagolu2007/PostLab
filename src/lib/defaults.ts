@@ -948,67 +948,115 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceStore {
   return fallback;
 }
 
-export function loadWorkspace(): WorkspaceStore {
+function readWorkspace(rawV3: string | null): WorkspaceStore {
+  if (rawV3 !== null) {
+    const parsed = JSON.parse(rawV3);
+    if (parsed?.version !== 3 || !parsed.drafts || typeof parsed.drafts !== 'object' ||
+        Array.isArray(parsed.drafts) || !Object.keys(parsed.drafts).length ||
+        Object.entries(parsed.drafts).some(([key, draft]) =>
+          !VALID_PRESETS.has(key) || !Array.isArray((draft as PostState)?.blocks))) {
+      throw new Error('Unknown draft format');
+    }
+    return sanitizeWorkspace(parsed);
+  }
+
+  // Seamless versioned migration from v2 drafts (preserves all user content, themes, & colors)
+  const rawV2 = window.localStorage.getItem(LEGACY_STORAGE_KEY_V2);
+  if (rawV2) {
+    return sanitizeWorkspace(JSON.parse(rawV2));
+  }
+
+  const rawV1 = window.localStorage.getItem(LEGACY_STORAGE_KEY_V1);
+  if (rawV1) {
+    const legacy = JSON.parse(rawV1) as Record<string, unknown>;
+    const fresh = createInitialWorkspace();
+    const name = typeof legacy?.name === 'string' ? legacy.name : fresh.drafts.headline.name;
+    const handle =
+      typeof legacy?.handle === 'string' ? legacy.handle : fresh.drafts.headline.handle;
+    const themeId: ThemeId =
+      typeof legacy?.themeId === 'string' && VALID_THEMES.has(legacy.themeId)
+        ? (legacy.themeId as ThemeId)
+        : fresh.drafts.headline.themeId;
+    const showGrid =
+      typeof legacy?.showGrid === 'boolean' ? legacy.showGrid : fresh.drafts.headline.showGrid;
+
+    for (const preset of Object.keys(fresh.drafts) as PresetId[]) {
+      fresh.drafts[preset].name = name;
+      fresh.drafts[preset].handle = handle;
+      fresh.drafts[preset].themeId = themeId;
+      fresh.drafts[preset].showGrid = showGrid;
+      fresh.drafts[preset].accentColor = undefined;
+    }
+    return fresh;
+  }
+
+  return createInitialWorkspace();
+}
+
+export function openWorkspace() {
+  let snapshot: string | null;
   try {
-    if (typeof window === 'undefined' || !window.localStorage) {
-      return createInitialWorkspace();
-    }
-
-    const rawV3 = window.localStorage.getItem(STORAGE_KEY);
-    if (rawV3) {
-      return sanitizeWorkspace(JSON.parse(rawV3));
-    }
-
-    // Seamless versioned migration from v2 drafts (preserves all user content, themes, & colors)
-    const rawV2 = window.localStorage.getItem(LEGACY_STORAGE_KEY_V2);
-    if (rawV2) {
-      return sanitizeWorkspace(JSON.parse(rawV2));
-    }
-
-    const rawV1 = window.localStorage.getItem(LEGACY_STORAGE_KEY_V1);
-    if (rawV1) {
-      const legacy = JSON.parse(rawV1) as Record<string, unknown>;
-      const fresh = createInitialWorkspace();
-      const name = typeof legacy?.name === 'string' ? legacy.name : fresh.drafts.headline.name;
-      const handle =
-        typeof legacy?.handle === 'string' ? legacy.handle : fresh.drafts.headline.handle;
-      const themeId: ThemeId =
-        typeof legacy?.themeId === 'string' && VALID_THEMES.has(legacy.themeId)
-          ? (legacy.themeId as ThemeId)
-          : fresh.drafts.headline.themeId;
-      const showGrid =
-        typeof legacy?.showGrid === 'boolean' ? legacy.showGrid : fresh.drafts.headline.showGrid;
-
-      for (const preset of Object.keys(fresh.drafts) as PresetId[]) {
-        fresh.drafts[preset].name = name;
-        fresh.drafts[preset].handle = handle;
-        fresh.drafts[preset].themeId = themeId;
-        fresh.drafts[preset].showGrid = showGrid;
-        fresh.drafts[preset].accentColor = undefined;
-      }
-      return fresh;
-    }
-
-    return createInitialWorkspace();
+    snapshot = window.localStorage.getItem(STORAGE_KEY);
+    return { initial: readWorkspace(snapshot), snapshot };
   } catch {
-    return createInitialWorkspace();
+    // Protect unreadable data from being replaced with the sample presets.
+    return { initial: createInitialWorkspace(), snapshot: undefined };
   }
 }
 
-export function saveWorkspace(store: WorkspaceStore): boolean {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) {
-      return false;
+export function imageIds(workspace: WorkspaceStore): Set<string> {
+  const ids = new Set<string>();
+  for (const draft of Object.values(workspace.drafts)) {
+    for (const block of draft.blocks) {
+      if (block.type === 'image' && block.imageId) ids.add(block.imageId);
     }
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  }
+  return ids;
+}
+
+export function saveDrafts(session: ReturnType<typeof openWorkspace>, workspace: WorkspaceStore) {
+  try {
+    if (session.snapshot === undefined) return 'Cannot read local drafts. Changes are temporary.';
+    if (window.localStorage.getItem(STORAGE_KEY) !== session.snapshot) {
+      return 'Drafts changed in another tab. Changes here are unsaved. Export before reloading.';
+    }
+    const next = JSON.stringify(workspace);
+    if (next !== session.snapshot) window.localStorage.setItem(STORAGE_KEY, next);
+    session.snapshot = next;
+    return '';
+  } catch {
+    return 'Draft not saved. Check browser storage or export before leaving.';
+  }
+}
+
+// Recheck persisted drafts after opening IndexedDB, including legacy drafts
+// retained for migration. Fail closed if the snapshot is stale or unreadable.
+export function canReleaseAsset(session: ReturnType<typeof openWorkspace>, id: string) {
+  try {
+    const current = window.localStorage.getItem(STORAGE_KEY);
+    const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY_V2);
+    if (current !== session.snapshot) return false;
+    for (const raw of [current, legacy]) {
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!parsed.drafts || typeof parsed.drafts !== 'object') return false;
+      for (const draft of Object.values(parsed.drafts) as PostState[]) {
+        if (draft.headlineFont === id || draft.bodyFont === id ||
+            draft.blocks?.some((block) => block.type === 'image' && block.imageId === id)) {
+          return false;
+        }
+      }
+    }
     return true;
   } catch {
     return false;
   }
 }
 
-export function postStatesEqual(a: PostState, b: PostState): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+export function presetChanged(state: PostState, id: PresetId): boolean {
+  // Restored drafts have explicit defaults and a stable field order.
+  const normalize = (post: PostState) => JSON.stringify(sanitizePostState(post, id));
+  return normalize(state) !== normalize(PRESET_SEEDS[id]);
 }
 
 /**
