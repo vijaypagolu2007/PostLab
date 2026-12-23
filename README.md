@@ -1,6 +1,6 @@
 # Bobby’s Post Lab
 
-[**Open the live demo**](https://bobbypostlab.ai.studio) · [Run locally](#run-locally) · [How rendering works](#how-rendering-works)
+[**Open the live demo**](https://post-lab-amber.vercel.app) · [Run locally](#run-locally) · [How rendering works](#how-rendering-works)
 
 PostLab is a browser-based editor for **1080 × 1350** visual posts. Start from a template, arrange text, diagrams and data on a 4:5 artboard, then download a PNG or SVG. Each preset keeps a separate draft in your browser.
 
@@ -48,6 +48,12 @@ Open [localhost:3000](http://localhost:3000). The editor needs no API key, envir
 | `bun run build` | Produce the static site in `dist/`. |
 | `bun run preview` | Serve the production build locally. |
 
+## Deploy to Vercel
+
+1. Import the GitHub repository into Vercel and select the **Vite** framework preset.
+2. Keep the existing `bun.lock`. Set the install command to `bun install --frozen-lockfile --ignore-scripts`, the build command to `bun run build` and the output directory to `dist`.
+3. Select **Deploy**. No API key or environment variables are required.
+
 ## How rendering works
 
 React owns the active preset and its typed blocks. A single layout engine measures text, calculates chart geometry and image placement, and produces a list of drawing instructions. The preview and both downloads use those positions, so they share line breaks and spacing.
@@ -72,6 +78,7 @@ The UI uses React, TypeScript, Tailwind CSS and Lucide. Vite bundles the applica
 ## Storage and sharing
 
 - **Drafts are local.** The editor saves drafts in localStorage and files in IndexedDB with a size-limited localStorage fallback. The editor does not send your files to an application server. Different browsers, profiles and site origins have separate storage. Clearing site data removes drafts.
+- **Looking for an older draft?** Vercel and AI Studio use different website origins, so they do not share drafts. To reopen a draft saved on AI Studio, visit the [legacy AI Studio demo](https://bobbypostlab.ai.studio) in the same browser profile you used to create it.
 - **Keep one editing tab open.** If storage fills up or another tab changes the saved workspace, check the warning and export before reloading. Downloads contain the finished post. They cannot restore an editable draft.
 - **Removing an image** releases its local copy after the draft saves and no other draft references it. Resetting a preset affects that preset only. Deselect a custom font in every draft before removing it.
 - **SVG files are inspectable.** PostLab renders image frames into transparent PNGs at up to four times artboard density. This removes the original file and pixels outside the crop. Visible image layers, text and embedded font files can still be extracted. Use fonts you have permission to redistribute. For sensitive material, redact the source before importing it and share a flattened PNG.
