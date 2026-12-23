@@ -1,8 +1,5 @@
 {
   "name": "Bobby’s Post Lab",
   "description": "Local-first editor for crafting 1080 × 1350 editorial visual posts with headlines, tags, comparison cards, and tables.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "requestFramePermissions": []
 }

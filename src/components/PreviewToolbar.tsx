@@ -111,7 +111,7 @@ export function PreviewToolbar({
             onClick={onToggleFit}
             aria-pressed={previewFit}
             title={previewFit ? 'Switch to larger preview' : 'Fit whole canvas in view'}
-            className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C] ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C] ${
               previewFit
                 ? 'bg-white border-[#19232C]/25 text-[#19232C] hover:border-[#19232C]'
                 : 'bg-transparent border-[#C5CFD9] text-[#5C6B77] hover:text-[#19232C] hover:border-[#94A3B8]'
@@ -122,7 +122,7 @@ export function PreviewToolbar({
             ) : (
               <Maximize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             )}
-            <span>{previewFit ? 'Fit' : '100%'}</span>
+            <span>{previewFit ? 'Zoom in' : 'Fit'}</span>
           </button>
         </div>
 

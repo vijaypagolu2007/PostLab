@@ -892,7 +892,7 @@ test('computeImagePlacement preserves aspect ratio across portrait, landscape, c
   assert.ok(Math.abs(cropped.draw.y - cropped.frame.y) < 0.1);
 });
 
-test('image block renders clipped data-URI <image> in preview & standalone SVG across themes', () => {
+test('preview keeps the original image but SVG serialization rejects unprocessed crops across themes', () => {
   const imgRec: ImageRecord = {
     id: 'img_test_1',
     fileName: 'diagram.png',
@@ -929,9 +929,15 @@ test('image block renders clipped data-URI <image> in preview & standalone SVG a
     assert.equal(imgPrim.href, imgRec.dataUrl);
     assert.ok(imgPrim.clipRect);
 
-    const svg = serializeLayoutToSvg(doc);
-    assert.ok(svg.includes('<clipPath id="img-clip-'));
-    assert.ok(svg.includes(`href="${imgRec.dataUrl}"`));
+    assert.throws(() => serializeLayoutToSvg(doc), /Prepare cropped images/);
+    const svg = serializeLayoutToSvg({
+      ...doc,
+      primitives: doc.primitives.map((p) => p.kind === 'image'
+        ? { ...p, href: 'data:image/png;base64,AA==', clipRect: undefined }
+        : p),
+    });
+    assert.ok(svg.includes('<image href="data:image/png;base64,AA=="'));
+    assert.ok(!svg.includes(imgRec.dataUrl));
     assert.equal(svg.includes('https://'), false);
     assert.equal(svg.includes('<foreignObject'), false);
   }

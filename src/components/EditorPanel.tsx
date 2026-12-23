@@ -227,7 +227,7 @@ export function EditorPanel({
             Layout presets
           </h2>
           <span className="font-mono text-[11px] text-[#526273]">
-            Saved per preset
+            Per preset
           </span>
         </div>
 
@@ -331,7 +331,7 @@ export function EditorPanel({
             Typography
           </h2>
           <span className="font-mono text-[11px] text-[#526273]">
-            Saved per preset
+            Per preset
           </span>
         </div>
 
@@ -536,7 +536,7 @@ export function EditorPanel({
         )}
 
         <p className="text-[11px] text-[#526273]">
-          Code, diff rows, and short metadata labels stay monospace. Uploaded fonts are saved locally and embedded in PNG and SVG exports.
+          Code, diff rows, and short metadata labels stay monospace. Uploaded fonts stay in this browser. SVG files include the fonts used in the post.
         </p>
       </section>
 

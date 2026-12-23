@@ -1,3 +1,4 @@
+import { assetStore } from './assetStore';
 export type CustomFontFormat = 'ttf' | 'otf' | 'woff2';
 
 export interface CustomFontRecord {
@@ -262,7 +263,7 @@ export function unregisterCustomFontFace(record: CustomFontRecord): void {
 }
 
 function openFontDb(): Promise<IDBDatabase | null> {
-  if (typeof window === 'undefined' || typeof window.indexedDB === 'undefined') {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) {
     return Promise.resolve(null);
   }
   return new Promise((resolve) => {
@@ -311,115 +312,8 @@ function sanitizeStoredRecord(raw: unknown): CustomFontRecord | null {
   };
 }
 
-function loadFromLocalStorageFallback(): CustomFontRecord[] {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(LS_FALLBACK_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map(sanitizeStoredRecord)
-      .filter((r): r is CustomFontRecord => r !== null);
-  } catch {
-    return [];
-  }
-}
-
-function saveToLocalStorageFallback(records: CustomFontRecord[]): boolean {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return false;
-    const totalBytes = records.reduce((s, r) => s + r.sizeBytes, 0);
-    if (totalBytes > LS_FALLBACK_MAX_BYTES) return false;
-    window.localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(records));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function loadCustomFonts(): Promise<CustomFontRecord[]> {
-  const db = await openFontDb();
-  if (!db) {
-    return loadFromLocalStorageFallback();
-  }
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const store = tx.objectStore(IDB_STORE);
-      const req = store.getAll();
-      req.onsuccess = () => {
-        db.close();
-        const rows = Array.isArray(req.result) ? req.result : [];
-        const clean = rows
-          .map(sanitizeStoredRecord)
-          .filter((r): r is CustomFontRecord => r !== null)
-          .sort((a, b) => a.uploadedAt - b.uploadedAt);
-        resolve(clean);
-      };
-      req.onerror = () => {
-        db.close();
-        resolve(loadFromLocalStorageFallback());
-      };
-    } catch {
-      db.close();
-      resolve(loadFromLocalStorageFallback());
-    }
-  });
-}
-
-export async function saveCustomFont(
-  record: CustomFontRecord,
-  currentList: CustomFontRecord[],
-): Promise<boolean> {
-  const db = await openFontDb();
-  if (!db) {
-    return saveToLocalStorageFallback([...currentList, record]);
-  }
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      const store = tx.objectStore(IDB_STORE);
-      store.put(record);
-      tx.oncomplete = () => {
-        db.close();
-        resolve(true);
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve(saveToLocalStorageFallback([...currentList, record]));
-      };
-    } catch {
-      db.close();
-      resolve(saveToLocalStorageFallback([...currentList, record]));
-    }
-  });
-}
-
-export async function deleteCustomFont(
-  id: string,
-  remainingList: CustomFontRecord[],
-): Promise<boolean> {
-  const db = await openFontDb();
-  if (!db) {
-    return saveToLocalStorageFallback(remainingList);
-  }
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      const store = tx.objectStore(IDB_STORE);
-      store.delete(id);
-      tx.oncomplete = () => {
-        db.close();
-        resolve(true);
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve(saveToLocalStorageFallback(remainingList));
-      };
-    } catch {
-      db.close();
-      resolve(saveToLocalStorageFallback(remainingList));
-    }
-  });
-}
+export const {
+  load: loadCustomFonts,
+  save: saveCustomFont,
+  remove: deleteCustomFont,
+} = assetStore(openFontDb, IDB_STORE, LS_FALLBACK_KEY, LS_FALLBACK_MAX_BYTES, sanitizeStoredRecord);
