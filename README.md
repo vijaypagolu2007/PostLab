@@ -13,6 +13,8 @@ PostLab is a browser-based editor for **1080 × 1350** visual posts. Start from 
 3. Check the preview. PostLab flags overflowing content and invalid chart bounds before export.
 4. Download a **PNG** to publish a flat image or an **SVG** to keep the text and shapes editable.
 
+Open **Size & spacing** on a block to adjust its width and typography, padding or plot height. In a table, choose **Custom** under **Column widths** to redistribute space between columns. Images have dedicated size and crop controls. **Reset layout** restores the block’s sizing without removing its content.
+
 | Tool | Options |
 | --- | --- |
 | Presets | Headline, Comparison, Table, Blank Post, Hero Number + Steps, Myth vs Fix / Checklist, Code Review / Fact Check, Data Snapshot |
@@ -86,6 +88,6 @@ The UI uses React, TypeScript, Tailwind CSS and Lucide. Vite bundles the applica
 
 ## Testing
 
-The [layout suite](src/lib/quizLayout.test.ts) covers presets, themes, wrapping, chart scales, image placement, font validation and SVG output. The [persistence suite](src/lib/persistence.test.ts) covers reloads, stale tabs, failed saves, shared assets and fallback storage.
+The [block sizing suite](src/lib/blockLayout.test.ts) checks resizing, resets, chart labels and saved settings. The [layout suite](src/lib/quizLayout.test.ts) covers presets, themes, wrapping, chart scales, image placement, font validation and SVG output. The [persistence suite](src/lib/persistence.test.ts) covers reloads, stale tabs, failed saves, shared assets and fallback storage.
 
 For a browser smoke test, open Data Snapshot, change chart types and reload. Add an image and custom font to a blank draft, crop the image and download both formats. Check the PNG dimensions, inspect the embedded SVG image and repeat at a phone width. Browser interactions are separate from the Node suite.

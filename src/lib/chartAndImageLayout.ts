@@ -20,7 +20,6 @@ import type {
 } from './types';
 
 export interface ChartLayoutConfig {
-  artboardWidth: number;
   marginX: number;
   contentWidth: number;
 }
@@ -71,7 +70,7 @@ function drawChartHeader(
   if (unitLabel) {
     out.push({
       kind: 'text',
-      x: cfg.artboardWidth - cfg.marginX,
+      x: cfg.marginX + cfg.contentWidth,
       y: y + 16,
       content: unitLabel,
       fontFamily: MONO_FONT_STACK,
@@ -186,8 +185,9 @@ function measureHorizontalBars(
   const valueColW = showValues ? 112 : 0;
   const trackX = cfg.marginX + labelColW + 16;
   const trackW = cfg.contentWidth - labelColW - valueColW - (showValues ? 32 : 16);
-  const rowH = 54;
-  const rowGap = 14;
+  const heightScale = (block.layout?.plotHeight ?? 100) / 100;
+  const rowH = 54 * heightScale;
+  const rowGap = 14 * (block.layout?.spacing ?? 100) / 100;
   const clipNote = formatChartClipNote(domain);
   const showFullTicks =
     hasNegative ||
@@ -215,6 +215,9 @@ function measureHorizontalBars(
     );
     if (lWrap.clipped) clippedAny = true;
     const rawDisplay = it.displayValue?.trim() || formatTickValue(it.value);
+    if (showValues && measure(rawDisplay, 20, { mono: true, weight: 700 }) > valueColW) {
+      clippedAny = true;
+    }
     const rawValX = xForValue(it.value);
     const clippedLow = it.value < domain.min - eps;
     const clippedHigh = it.value > domain.max + eps;
@@ -233,11 +236,11 @@ function measureHorizontalBars(
       section: 'bars',
       blockId: block.id,
       label: titleText || 'Chart',
-      message: 'One or more bar labels clip past column width. Shorten them to export.',
+      message: 'Shorten the bar labels or displayed values to fit their columns.',
     });
   }
 
-  const rowHeights = prepared.map((p) => (p.lines.length >= 2 ? 64 : rowH));
+  const rowHeights = prepared.map((p) => (p.lines.length >= 2 ? Math.max(54, 64 * heightScale) : rowH));
   const barsH =
     rowHeights.reduce((sum, h) => sum + h, 0) +
     Math.max(0, prepared.length - 1) * rowGap;
@@ -253,7 +256,7 @@ function measureHorizontalBars(
       prepared.forEach((entry, idx) => {
         if (idx > 0) y += rowGap;
         const thisRowH = rowHeights[idx];
-        const barH = 34;
+        const barH = 34 * heightScale;
         const barY = y + (thisRowH - barH) / 2;
 
         // Label (1 or 2 wrapped lines)
@@ -262,7 +265,7 @@ function measureHorizontalBars(
             out.push({
               kind: 'text',
               x: cfg.marginX,
-              y: y + 25 + lIdx * 24,
+              y: y + thisRowH / 2 - 7 + lIdx * 24,
               content: ln,
               fontFamily: BODY_FONT_STACK,
               fontSize: 21,
@@ -347,7 +350,7 @@ function measureHorizontalBars(
         if (showValues) {
           out.push({
             kind: 'text',
-            x: cfg.artboardWidth - cfg.marginX,
+            x: cfg.marginX + cfg.contentWidth,
             y: y + thisRowH / 2 + 8,
             content: entry.display,
             fontFamily: MONO_FONT_STACK,
@@ -532,7 +535,8 @@ function measureVerticalBars(
   const rightPad = 14;
   const plotX = cfg.marginX + leftPad;
   const plotW = cfg.contentWidth - leftPad - rightPad;
-  const plotH = 224;
+  const plotH = 224 * (block.layout?.plotHeight ?? 100) / 100;
+  const labelOffset = 12 * ((block.layout?.spacing ?? 100) / 100 - 1);
   const topPad = showValues ? 32 : 14;
 
   const count = visibleItems.length;
@@ -567,7 +571,7 @@ function measureVerticalBars(
     });
   }
 
-  const labelBlockH = 14 + maxLabelLines * labelLineH;
+  const labelBlockH = 14 + labelOffset + maxLabelLines * labelLineH;
   const xAxisLabelH = xAxisLabel || clipNote ? 28 : 0;
   const hasBelowValues =
     showValues && visibleItems.some((i) => i.value < 0 || i.value < domain.min);
@@ -701,7 +705,7 @@ function measureVerticalBars(
 
         // X category label
         const lines = labelWraps[idx];
-        const labelTopY = plotBottom + bottomValPad + 26;
+        const labelTopY = plotBottom + bottomValPad + 26 + labelOffset;
         lines.forEach((ln, lIdx) => {
           out.push({
             kind: 'text',
@@ -817,7 +821,8 @@ function measureLineChart(
   const rightPad = 28;
   const plotX = cfg.marginX + leftPad;
   const plotW = cfg.contentWidth - leftPad - rightPad;
-  const plotH = 220;
+  const plotH = 220 * (block.layout?.plotHeight ?? 100) / 100;
+  const labelOffset = 12 * ((block.layout?.spacing ?? 100) / 100 - 1);
   const topPad = showValues ? 34 : 14;
 
   const count = visibleItems.length;
@@ -856,7 +861,7 @@ function measureLineChart(
     });
   }
 
-  const labelBlockH = 14 + maxLabelLines * labelLineH;
+  const labelBlockH = 14 + labelOffset + maxLabelLines * labelLineH;
   const xAxisLabelH = xAxisLabel || clipNote ? 28 : 0;
   const totalHeight = headerH + yAxisUnitH + topPad + plotH + labelBlockH + xAxisLabelH + 8;
 
@@ -1038,7 +1043,7 @@ function measureLineChart(
             out.push({
               kind: 'text',
               x: p.x,
-              y: plotBottom + 24 + lIdx * labelLineH,
+              y: plotBottom + 24 + labelOffset + lIdx * labelLineH,
               content: ln,
               fontFamily: BODY_FONT_STACK,
               fontSize: labelFontSize,
@@ -1128,9 +1133,10 @@ function measureHistogram(
   const rightPad = 24;
   const plotX = cfg.marginX + leftPad;
   const plotW = cfg.contentWidth - leftPad - rightPad;
-  const plotH = 220;
+  const plotH = 220 * (block.layout?.plotHeight ?? 100) / 100;
+  const labelOffset = 12 * ((block.layout?.spacing ?? 100) / 100 - 1);
   const topPad = showValues ? 28 : 12;
-  const xTickH = 30;
+  const xTickH = 30 + labelOffset;
   const xAxisLabelH = xAxisLabel ? 28 : 0;
   const totalHeight = headerH + yAxisUnitH + topPad + plotH + xTickH + xAxisLabelH + 10;
 
@@ -1247,7 +1253,7 @@ function measureHistogram(
           out.push({
             kind: 'text',
             x: ex,
-            y: plotBottom + 24,
+            y: plotBottom + 24 + labelOffset,
             content: formatTickValue(val),
             fontFamily: MONO_FONT_STACK,
             fontSize: 14,
@@ -1275,7 +1281,52 @@ function measureHistogram(
   };
 }
 
+// Check the actual labels, including custom values, at their final anchors.
+// This never changes observations, ticks, domains or histogram boundaries.
+function labelsOverlap(items: SvgPrimitive[], measure: TextMeasurer, cfg: ChartLayoutConfig) {
+  const boxes = [];
+  for (const p of items) {
+    if (p.kind !== 'text' || !p.content) continue;
+    const w = measure(p.content, p.fontSize, {
+      mono: p.fontFamily === MONO_FONT_STACK, weight: p.fontWeight, letterSpacing: p.letterSpacing,
+    });
+    const left = p.x - (p.textAnchor === 'end' ? w : p.textAnchor === 'middle' ? w / 2 : 0);
+    if (left < cfg.marginX - 1 || left + w > cfg.marginX + cfg.contentWidth + 1) return true;
+    boxes.push({ left, right: left + w, top: p.y - p.fontSize * 0.78, bottom: p.y + p.fontSize * 0.15 });
+  }
+  boxes.sort((a, b) => a.top - b.top);
+  for (let i = 0; i < boxes.length; i++) {
+    const a = boxes[i];
+    for (let j = i + 1; j < boxes.length && boxes[j].top < a.bottom; j++) {
+      if (boxes[j].left < a.right && boxes[j].right > a.left) return true;
+    }
+  }
+  return false;
+}
+
 export function measureChartBlock(
+  block: BarsBlock,
+  palette: ThemePalette,
+  issues: LayoutIssue[],
+  measure: TextMeasurer,
+  config: ChartLayoutConfig,
+): RenderedBlockItem {
+  const cfg = { ...config, contentWidth: config.contentWidth * (block.layout?.width ?? 100) / 100 };
+  const chart = measurePlot(block, palette, issues, measure, cfg);
+  return {
+    ...chart,
+    draw(startY, out) {
+      const first = out.length;
+      chart.draw(startY, out);
+      if (labelsOverlap(out.slice(first), measure, cfg)) {
+        issues.push({ section: 'bars', blockId: block.id, label: 'Chart labels',
+          message: 'Labels overlap or extend beyond the chart. Increase its size or shorten the labels.' });
+      }
+    },
+  };
+}
+
+function measurePlot(
   block: BarsBlock,
   palette: ThemePalette,
   issues: LayoutIssue[],

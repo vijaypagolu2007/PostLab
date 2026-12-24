@@ -1,3 +1,4 @@
+import { sanitizeLayout } from './blockLayout';
 import { isBodyFontId, isHeadlineFontId } from './fonts';
 import { isValidHex } from './themes';
 import type {
@@ -626,6 +627,13 @@ function sanitizeCellCoord(
 }
 
 function sanitizeBlock(raw: unknown, idx: number): PostBlock | null {
+  const block = sanitizeContent(raw, idx);
+  if (!block) return null;
+  const layout = sanitizeLayout(block, (raw as Record<string, unknown>).layout);
+  return layout ? { ...block, layout } : block;
+}
+
+function sanitizeContent(raw: unknown, idx: number): PostBlock | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   const id = typeof obj.id === 'string' && obj.id ? obj.id : `blk-${idx}`;

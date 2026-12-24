@@ -58,15 +58,13 @@ export function ExportBar({ loading, doc, exportLabel, customFonts }: ExportBarP
       {doc.issues.length > 0 && (
         <div
           role="alert"
-          className="rounded-md border border-[#E6B8B3] bg-[#FFF4F2] px-3.5 py-2.5 text-[#8A1C13]"
+          className="max-h-[18dvh] overflow-y-auto rounded-md border border-[#E6B8B3] bg-[#FFF4F2] px-3.5 py-2.5 text-[#8A1C13]"
         >
           <div className="flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
             <div className="min-w-0 space-y-1 text-xs">
               <p className="font-bold">
-                {doc.issues.some((i) => /must be less than/i.test(i.message))
-                  ? 'Export blocked — fix the issue below'
-                  : 'Export blocked — text clips on the artboard'}
+                Export blocked — resolve the layout issues below
               </p>
               <ul className="space-y-0.5 text-[#9A251B]">
                 {doc.issues.map((issue, idx) => (

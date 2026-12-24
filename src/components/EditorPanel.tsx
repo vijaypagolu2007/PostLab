@@ -1,3 +1,5 @@
+import { BlockLayoutControls, ColumnControls } from './BlockLayoutControls';
+import { columnWeights, sanitizeLayout } from '../lib/blockLayout';
 import {
   AlertTriangle,
   ArrowDown,
@@ -181,6 +183,7 @@ export function EditorPanel({
   const borderClass = (hasErr: boolean) =>
     hasErr ? 'border-[#B42318] bg-[#FFF8F6]' : 'border-[#CBD5E1] hover:border-[#94A3B8]';
 
+  const layoutIssue = metaIssue('layout');
   const nameplateIssue = metaIssue('nameplate');
   const categoryIssue = metaIssue('category');
   const sourceIssue = metaIssue('source');
@@ -553,6 +556,12 @@ export function EditorPanel({
           </span>
         </div>
 
+        {layoutIssue && (
+          <p role="status" className="sticky top-0 z-10 rounded-md bg-[#FFF4F2] px-3 py-2 text-xs font-semibold text-[#8A1C13] lg:hidden">
+            {layoutIssue.message}
+          </p>
+        )}
+
         {hasComparisonBlock && (
           <div className="flex items-center justify-between gap-2 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2">
             <span className="text-[11px] font-semibold text-[#334155]">
@@ -650,6 +659,11 @@ export function EditorPanel({
                       </button>
                     </div>
                   </div>
+
+                  <BlockLayoutControls
+                    block={block}
+                    update={(updater) => onUpdateBlock(block.id, updater)}
+                  />
 
                   {/* HEADLINE */}
                   {block.type === 'headline' && (
@@ -952,14 +966,22 @@ export function EditorPanel({
                           </label>
                           <select
                             id={`block-${block.id}-width-preset`}
-                            value={block.widthPreset ?? 'equal'}
-                            onChange={(e) =>
-                              onUpdateBlock(block.id, (prev) =>
-                                prev.type === 'table'
-                                  ? { ...prev, widthPreset: e.target.value as TableWidthPreset }
-                                  : prev,
-                              )
-                            }
+                            value={block.layout?.columns ? 'custom' : block.widthPreset ?? 'equal'}
+                            onChange={(e) => {
+                              const choice = e.currentTarget.value;
+                              onUpdateBlock(block.id, (prev) => {
+                                if (prev.type !== 'table') return prev;
+                                const custom = choice === 'custom';
+                                return {
+                                  ...prev,
+                                  widthPreset: custom ? prev.widthPreset : choice as TableWidthPreset,
+                                  layout: sanitizeLayout(prev, {
+                                    ...prev.layout,
+                                    columns: custom ? columnWeights(prev) : undefined,
+                                  }),
+                                };
+                              });
+                            }}
                             className={`${inputBase} h-9 px-2 text-xs ${borderClass(false)}`}
                           >
                             {TABLE_WIDTH_OPTIONS.map((opt) => (
@@ -967,9 +989,14 @@ export function EditorPanel({
                                 {opt.label}
                               </option>
                             ))}
+                            <option value="custom">Custom</option>
                           </select>
                         </div>
                       </div>
+
+                      {block.layout?.columns && (
+                        <ColumnControls block={block} update={(updater) => onUpdateBlock(block.id, updater)} />
+                      )}
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
@@ -1106,6 +1133,9 @@ export function EditorPanel({
                               const nextColNum = prev.headers.length + 1;
                               return {
                                 ...prev,
+                                layout: prev.layout?.columns
+                                  ? { ...prev.layout, columns: [...prev.layout.columns, 100] }
+                                  : prev.layout,
                                 headers: [...prev.headers, `Col ${nextColNum}`],
                                 rows: prev.rows.map((r) => [...r, '']),
                               };
@@ -1132,6 +1162,9 @@ export function EditorPanel({
                               );
                               return {
                                 ...prev,
+                                layout: prev.layout?.columns
+                                  ? { ...prev.layout, columns: prev.layout.columns.slice(0, -1) }
+                                  : prev.layout,
                                 headers: nextHeaders,
                                 rows: prev.rows.map((r) => r.slice(0, -1)),
                                 highlightCell: nextHl,
