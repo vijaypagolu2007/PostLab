@@ -1,3 +1,4 @@
+import { columnWeights } from './blockLayout';
 import {
   measureChartBlock,
   measureImageBlock,
@@ -30,7 +31,6 @@ import type {
   PostState,
   SvgPrimitive,
   TableBlock,
-  TableWidthPreset,
   TagsBlock,
   ThemePalette,
 } from './types';
@@ -45,7 +45,6 @@ const GRID_MINOR = 36;
 const GRID_MAJOR = 180;
 const SKY_GRID_STEP = 54;
 const CHART_LAYOUT_CONFIG: ChartLayoutConfig = {
-  artboardWidth: ARTBOARD_WIDTH,
   marginX: MARGIN_X,
   contentWidth: CONTENT_WIDTH,
 };
@@ -228,7 +227,23 @@ function isBlockVisible(block: PostBlock): boolean {
   }
 }
 
+function blockWidth(block: PostBlock) {
+  return CONTENT_WIDTH * (block.layout?.width ?? 100) / 100;
+}
+
+function typography(block: PostBlock) {
+  const scale = (block.layout?.font ?? 100) / 100;
+  const density = (block.layout?.spacing ?? 100) / 100;
+  const size = (base: number) => Math.round(base * scale);
+  const space = (base: number) => Math.round(base * density);
+  // Scale leading separately so compact text still clears the preceding line.
+  const line = (font: number, height: number) =>
+    Math.round((font + (height - font) * density) * scale);
+  return { size, space, line };
+}
+
 interface MeasuredItem {
+  cardSpacing?: number;
   kind:
     | 'headline'
     | 'body'
@@ -294,6 +309,8 @@ function measureHeadline(
   issues: LayoutIssue[],
   measure: TextMeasurer,
 ): MeasuredItem {
+  const width = blockWidth(block);
+  const type = typography(block);
   const text = block.text.trim();
   const sizes = isMinimalPost
     ? [
@@ -309,11 +326,15 @@ function measureHeadline(
         { fontSize: 44, lineHeight: 54, maxLines: 5 },
       ];
 
+  for (const option of sizes) {
+    option.lineHeight = type.line(option.fontSize, option.lineHeight);
+    option.fontSize = type.size(option.fontSize);
+  }
   let chosen = sizes[0];
   let letterSpacing = chosen.fontSize >= 48 ? -1.1 : -0.5;
   let wrap = wrapText(
     text,
-    CONTENT_WIDTH,
+    width,
     chosen.fontSize,
     chosen.maxLines,
     { display: true, bold: true, weight: 800, letterSpacing },
@@ -325,7 +346,7 @@ function measureHeadline(
     letterSpacing = chosen.fontSize >= 48 ? -1.1 : -0.5;
     wrap = wrapText(
       text,
-      CONTENT_WIDTH,
+      width,
       chosen.fontSize,
       chosen.maxLines,
       { display: true, bold: true, weight: 800, letterSpacing },
@@ -450,12 +471,14 @@ function measureTakeaway(
   issues: LayoutIssue[],
   measure: TextMeasurer,
 ): MeasuredItem {
-  const fontSize = 28;
-  const lineHeight = 42;
+  const width = blockWidth(block);
+  const type = typography(block);
+  const fontSize = type.size(28);
+  const lineHeight = type.line(28, 42);
   const maxLines = 8;
   const wrap = wrapText(
     block.text.trim(),
-    CONTENT_WIDTH,
+    width,
     fontSize,
     maxLines,
     { bold: false, weight: 600 },
@@ -483,7 +506,7 @@ function measureTakeaway(
         kind: 'line',
         x1: MARGIN_X,
         y1: startY,
-        x2: ARTBOARD_WIDTH - MARGIN_X,
+        x2: MARGIN_X + width,
         y2: startY,
         stroke: palette.inkPrimary,
         strokeWidth: 1.5,
@@ -525,12 +548,14 @@ function measureBody(
   issues: LayoutIssue[],
   measure: TextMeasurer,
 ): MeasuredItem {
-  const fontSize = 38;
-  const lineHeight = 52; // ~1.37 line height for crisp feed legibility
+  const width = blockWidth(block);
+  const type = typography(block);
+  const fontSize = type.size(38);
+  const lineHeight = type.line(38, 52); // ~1.37 line height for crisp feed legibility
   const maxLines = 9;
   const wrap = wrapText(
     block.text.trim(),
-    CONTENT_WIDTH - 12,
+    width - 12,
     fontSize,
     maxLines,
     { weight: 500 },
@@ -575,18 +600,24 @@ function measureHero(
   issues: LayoutIssue[],
   measure: TextMeasurer,
 ): MeasuredItem {
+  const width = blockWidth(block);
+  const type = typography(block);
   const valueText = block.value.trim();
   const unitText = (block.unit ?? '').trim().toUpperCase();
   const contextText = block.context.trim();
   const isAccent = block.tone !== 'neutral';
 
-  const unitHeight = unitText ? 28 : 0;
+  const unitHeight = unitText ? 16 + type.space(12) : 0;
+  if (measure(unitText, 15, { mono: true, bold: true, letterSpacing: 2 }) > width) {
+    issues.push({ section: 'hero', blockId: block.id, label: 'Hero unit',
+      message: 'Widen the metric or shorten its unit.' });
+  }
 
   // Oversized Manrope ExtraBold hero value
-  const valFontSize = valueText.length <= 5 ? 116 : valueText.length <= 9 ? 96 : 72;
+  const valFontSize = type.size(valueText.length <= 5 ? 116 : valueText.length <= 9 ? 96 : 72);
   const valWrap = wrapText(
     valueText,
-    CONTENT_WIDTH - (isAccent ? 40 : 0),
+    width - (isAccent ? 40 : 0),
     valFontSize,
     1,
     { display: true, bold: true, weight: 800, letterSpacing: -2.4 },
@@ -607,13 +638,13 @@ function measureHero(
     weight: 800,
     letterSpacing: -2.4,
   });
-  const valBoxH = isAccent ? valFontSize + 24 : valFontSize;
-  const valBoxW = Math.min(CONTENT_WIDTH, Math.ceil(valMeasuredW + (isAccent ? 44 : 0)));
+  const valBoxH = isAccent ? valFontSize + type.space(24) : valFontSize;
+  const valBoxW = Math.min(width, Math.ceil(valMeasuredW + (isAccent ? 44 : 0)));
 
-  const ctxFontSize = 30;
-  const ctxLineHeight = 44;
+  const ctxFontSize = type.size(30);
+  const ctxLineHeight = type.line(30, 44);
   const ctxWrap = contextText
-    ? wrapText(contextText, CONTENT_WIDTH, ctxFontSize, 4, { weight: 400 }, measure)
+    ? wrapText(contextText, width, ctxFontSize, 4, { weight: 400 }, measure)
     : null;
   if (ctxWrap?.clipped) {
     issues.push({
@@ -623,7 +654,7 @@ function measureHero(
       message: `Hero context clips at ${plural(ctxWrap.totalLines, 'line')} (max 4 lines).`,
     });
   }
-  const ctxGap = ctxWrap && ctxWrap.lines.length > 0 ? 22 : 0;
+  const ctxGap = ctxWrap && ctxWrap.lines.length > 0 ? type.space(22) : 0;
   const ctxHeight = ctxWrap ? ctxWrap.lines.length * ctxLineHeight : 0;
 
   const height = unitHeight + valBoxH + ctxGap + ctxHeight;
@@ -673,7 +704,7 @@ function measureHero(
         out.push({
           kind: 'text',
           x: MARGIN_X + 22,
-          y: y + valBoxH - 22,
+          y: y + valBoxH - 10 - type.space(12),
           content: valWrap.lines[0] ?? '',
           fontFamily: DISPLAY_FONT_STACK,
           fontSize: valFontSize,
@@ -723,13 +754,19 @@ function measureList(
   issues: LayoutIssue[],
   measure: TextMeasurer,
 ): MeasuredItem {
+  const width = blockWidth(block);
+  const type = typography(block);
   const visibleItems = block.items.filter((it) => it.text.trim().length > 0);
   const titleText = block.title.trim();
   const titleHeight = titleText ? 34 : 0;
+  if (measure(titleText.toUpperCase(), 15, { mono: true, bold: true, letterSpacing: 1.8 }) > width) {
+    issues.push({ section: 'list', blockId: block.id, label: 'List title',
+      message: 'Widen the list or shorten its title.' });
+  }
 
   const padX = 20;
-  const padY = 18;
-  const rowGap = 12;
+  const padY = type.space(18);
+  const rowGap = type.space(12);
 
   // Marker column width depends on style
   const markerColW =
@@ -741,11 +778,11 @@ function measureList(
           ? 52
           : 44;
 
-  const textColW = CONTENT_WIDTH - padX * 2 - markerColW - 14;
-  const textFontSize = 27;
-  const textLineHeight = 36;
-  const noteFontSize = 22;
-  const noteLineHeight = 30;
+  const textColW = width - padX * 2 - markerColW - 14;
+  const textFontSize = type.size(27);
+  const textLineHeight = type.line(27, 36);
+  const noteFontSize = type.size(22);
+  const noteLineHeight = type.line(22, 30);
 
   let clippedAny = false;
 
@@ -754,7 +791,7 @@ function measureList(
       item.text.trim(),
       textColW,
       textFontSize,
-      2,
+      Math.ceil(ARTBOARD_HEIGHT / textLineHeight),
       { bold: item.state === 'emphasis', weight: item.state === 'emphasis' ? 700 : 600 },
       measure,
     );
@@ -762,7 +799,7 @@ function measureList(
 
     const noteClean = (item.note ?? '').trim();
     const nWrap = noteClean
-      ? wrapText(noteClean, textColW, noteFontSize, 2, { weight: 400 }, measure)
+      ? wrapText(noteClean, textColW, noteFontSize, Math.ceil(ARTBOARD_HEIGHT / noteLineHeight), { weight: 400 }, measure)
       : null;
     if (nWrap?.clipped) clippedAny = true;
 
@@ -783,6 +820,12 @@ function measureList(
         (item.state === 'struck' ? 'MYTH' : item.state === 'emphasis' ? 'FIX' : 'NOTE');
     }
 
+    const pill = block.style === 'myth-fix';
+    const markerWidth = pill ? 78 : block.style === 'numbered' ? 44 : 38;
+    if (measure(markerLabel, pill ? 13 : 16, { mono: true, bold: true }) > markerWidth - 4) {
+      issues.push({ section: 'list', blockId: block.id, label: 'List marker',
+        message: 'Shorten the marker in row ' + (idx + 1) + ' to fit its badge.' });
+    }
     return { item, tWrap, nWrap, noteGap, rowH, markerLabel };
   });
 
@@ -791,7 +834,7 @@ function measureList(
       section: 'list',
       blockId: block.id,
       label: titleText || 'List',
-      message: 'One or more list rows clip beyond 2 lines. Shorten the text to export.',
+      message: 'A list row exceeds the artboard height. Reduce text size or shorten the row.',
     });
   }
 
@@ -851,7 +894,7 @@ function measureList(
             kind: 'rect',
             x: MARGIN_X + 3,
             y: y + 3,
-            width: CONTENT_WIDTH,
+            width,
             height: rowH,
             rx: 4,
             fill: isDark ? '#071120' : palette.inkPrimary,
@@ -862,7 +905,7 @@ function measureList(
           kind: 'rect',
           x: MARGIN_X,
           y,
-          width: CONTENT_WIDTH,
+          width,
           height: rowH,
           rx: 4,
           fill: bgFill,
@@ -1039,7 +1082,7 @@ function measureList(
             kind: 'text',
             x: markerX + pillW / 2,
             y: markerCenterY + 5,
-            content: markerLabel.slice(0, 6),
+            content: markerLabel,
             fontFamily: MONO_FONT_STACK,
             fontSize: 13,
             fontWeight: 700,
@@ -1113,12 +1156,18 @@ function measureCode(
   issues: LayoutIssue[],
   measure: TextMeasurer,
 ): MeasuredItem {
+  const width = blockWidth(block);
+  const type = typography(block);
   const titleText = block.title.trim();
   const visibleLines = block.lines.filter((ln) => ln.text.trim().length > 0);
   const conclusionText = (block.conclusion ?? '').trim();
 
   const codePadX = 20;
   const headerH = 58;
+  if (measure(titleText, 20, { mono: true, bold: true, letterSpacing: 0.6 }) > width - 2 * codePadX) {
+    issues.push({ section: 'code', blockId: block.id, label: 'Code title',
+      message: 'Widen the code block or shorten its title.' });
+  }
   const hasMinus = visibleLines.some((l) => l.kind === 'minus');
   const hasPlus = visibleLines.some((l) => l.kind === 'plus');
   const hasNeutral = visibleLines.some((l) => l.kind === 'neutral');
@@ -1156,7 +1205,7 @@ function measureCode(
   const legendGapX = 12;
   const legendGapY = 10;
   const legendPadY = 11;
-  const maxLegendW = CONTENT_WIDTH - codePadX * 2;
+  const maxLegendW = width - codePadX * 2;
   const legendRows: Array<Array<{ item: (typeof legendEntries)[number]; txt: string; pw: number }>> = [];
   if (legendEntries.length > 0) {
     let curRow: Array<{ item: (typeof legendEntries)[number]; txt: string; pw: number }> = [];
@@ -1164,6 +1213,10 @@ function measureCode(
     for (const item of legendEntries) {
       const txt = `${item.sym} ${item.label}`;
       const pw = Math.ceil(measure(txt, legendFontSize, { mono: true, bold: true }) + 22);
+      if (pw > maxLegendW) {
+        issues.push({ section: 'code', blockId: block.id, label: 'Code legend',
+          message: 'Widen the code block or shorten the group label.' });
+      }
       if (curRow.length > 0 && curW + legendGapX + pw > maxLegendW) {
         legendRows.push(curRow);
         curRow = [{ item, txt, pw }];
@@ -1180,15 +1233,22 @@ function measureCode(
       ? legendPadY * 2 + legendRows.length * legendPillH + (legendRows.length - 1) * legendGapY
       : 0;
 
-  const monoFontSize = 36;
-  const monoLineHeight = 46;
-  const rowPadY = 22;
+  const monoFontSize = type.size(36);
+  const monoLineHeight = type.line(36, 46);
+  const rowPadY = type.space(22);
   const gutterW = 44;
-  const maxCodeTextW = CONTENT_WIDTH - codePadX * 2 - gutterW;
+  const maxCodeTextW = width - codePadX * 2 - gutterW;
 
   let codeClipped = false;
   const wrappedLines = visibleLines.map((ln) => {
-    const w = wrapText(ln.text, maxCodeTextW, monoFontSize, 4, { mono: true }, measure);
+    const w = wrapText(
+      ln.text,
+      maxCodeTextW,
+      monoFontSize,
+      Math.ceil(ARTBOARD_HEIGHT / monoLineHeight),
+      { mono: true, weight: ln.kind === 'neutral' ? 500 : 700 },
+      measure,
+    );
     if (w.clipped) codeClipped = true;
     return { kind: ln.kind, lines: w.lines.length > 0 ? w.lines : [''] };
   });
@@ -1198,7 +1258,7 @@ function measureCode(
       section: 'code',
       blockId: block.id,
       label: titleText || 'Code block',
-      message: 'One or more code/diff lines wrap past 4 lines. Shorten them to export.',
+      message: 'A code line exceeds the artboard height. Reduce text size or shorten the line.',
     });
   }
 
@@ -1210,11 +1270,11 @@ function measureCode(
   const panelBottomPad = 14;
   const panelH = headerH + legendH + panelTopRowPad + Math.max(rowsH, 60) + panelBottomPad;
 
-  const concFontSize = 30;
-  const concLineHeight = 44;
+  const concFontSize = type.size(30);
+  const concLineHeight = type.line(30, 44);
   // Reserve slight horizontal slack so standalone SVGs viewed with wider fallback fonts never clip
   const concWrap = conclusionText
-    ? wrapText(conclusionText, CONTENT_WIDTH - 96, concFontSize, 4, { weight: 600 }, measure)
+    ? wrapText(conclusionText, width - 96, concFontSize, 4, { weight: 600 }, measure)
     : null;
   if (concWrap?.clipped) {
     issues.push({
@@ -1240,7 +1300,7 @@ function measureCode(
         kind: 'rect',
         x: MARGIN_X,
         y,
-        width: CONTENT_WIDTH,
+        width,
         height: panelH,
         rx: 4,
         fill: isDark ? palette.surface : '#FFFFFF',
@@ -1253,7 +1313,7 @@ function measureCode(
         kind: 'rect',
         x: MARGIN_X + 1,
         y: y + 1,
-        width: CONTENT_WIDTH - 2,
+        width: width - 2,
         height: headerH - 1,
         fill: isDark ? palette.tableHeaderBg : '#EDF2F7',
       });
@@ -1261,7 +1321,7 @@ function measureCode(
         kind: 'line',
         x1: MARGIN_X,
         y1: y + headerH,
-        x2: MARGIN_X + CONTENT_WIDTH,
+        x2: MARGIN_X + width,
         y2: y + headerH,
         stroke: palette.divider,
         strokeWidth: 1.2,
@@ -1313,7 +1373,7 @@ function measureCode(
           kind: 'line',
           x1: MARGIN_X,
           y1: y + legendH,
-          x2: MARGIN_X + CONTENT_WIDTH,
+          x2: MARGIN_X + width,
           y2: y + legendH,
           stroke: palette.divider,
           strokeWidth: 1,
@@ -1333,7 +1393,7 @@ function measureCode(
             kind: 'rect',
             x: MARGIN_X + 2,
             y,
-            width: CONTENT_WIDTH - 4,
+            width: width - 4,
             height: rowH,
             fill: isMinus
               ? isDark
@@ -1470,10 +1530,10 @@ function measureComparisonCard(
   issues: LayoutIssue[],
   measure: TextMeasurer,
 ): MeasuredCard {
-  const padX = 28;
-  const padY = 26;
+  const padX = block.layout?.padding ?? 28;
+  const padY = padX - 2;
   const innerW = width - padX * 2;
-  const isHalf = width < CONTENT_WIDTH;
+  const isHalf = width <= CONTENT_WIDTH / 2;
 
   const rawLabel = block.label.trim();
   let labelLine: string | null = null;
@@ -1573,7 +1633,7 @@ function measureComparisonCard(
       cleaned,
       innerW - bulletIndent,
       bodyFontSize,
-      4,
+      maxTotalBodyLines,
       { weight: 400 },
       measure,
     );
@@ -1595,7 +1655,7 @@ function measureComparisonCard(
   }
 
   const gapAfterLabel = labelLine && (titleLines.length > 0 || bodyLines.length > 0) ? 12 : 0;
-  const gapAfterTitle = titleLines.length > 0 && bodyLines.length > 0 ? 16 : 0;
+  const gapAfterTitle = titleLines.length > 0 && bodyLines.length > 0 ? 24 : 0;
   const bodyHeight =
     bodyLines.length > 0
       ? bodyLines.length * bodyLineHeight + Math.max(0, rawBodyLines.length - 1) * 10
@@ -1628,14 +1688,17 @@ function measureComparisonRow(
   measure: TextMeasurer,
 ): MeasuredItem {
   const isPair = cards.length === 2;
-  const gap = 24;
-  const cardWidth = isPair ? (CONTENT_WIDTH - gap) / 2 : CONTENT_WIDTH;
+  // Each neighbor contributes half the gutter. Keep the pair centered.
+  const gap = cards.reduce((sum, card) => sum + 12 * (card.layout?.spacing ?? 100) / 100, 0);
+  const slot = isPair ? (CONTENT_WIDTH - gap) / 2 : CONTENT_WIDTH;
+  const widths = cards.map((card) => slot * (card.layout?.width ?? 100) / 100);
+  const left = isPair ? (CONTENT_WIDTH - widths[0] - widths[1] - gap) / 2 : 0;
 
   const measured = cards.map((card, idx) =>
     measureComparisonCard(
       card,
-      MARGIN_X + idx * (cardWidth + gap),
-      cardWidth,
+      MARGIN_X + left + idx * (widths[0] + gap),
+      widths[idx],
       issues,
       measure,
     ),
@@ -1645,6 +1708,7 @@ function measureComparisonRow(
 
   return {
     kind: 'comparison-row',
+    cardSpacing: (cards[0].layout?.spacing ?? 100) / 10,
     height: rowHeight,
     draw(startY, out) {
       measured.forEach((card) => {
@@ -1800,32 +1864,17 @@ function measureComparisonRow(
   };
 }
 
-function getColumnWidths(colCount: number, preset: TableWidthPreset = 'equal'): number[] {
-  if (colCount <= 1) return [CONTENT_WIDTH];
-  let ratios: number[];
-  if (preset === 'narrow-first') {
-    ratios = Array.from({ length: colCount }, (_, i) => (i === 0 ? 0.68 : 1.15));
-  } else if (preset === 'wide-first') {
-    ratios = Array.from({ length: colCount }, (_, i) => (i === 0 ? 1.7 : 0.85));
-  } else if (preset === 'wide-second' && colCount >= 2) {
-    ratios = Array.from({ length: colCount }, (_, i) => (i === 1 ? 1.85 : 0.85));
-  } else if (preset === 'wide-last') {
-    ratios = Array.from({ length: colCount }, (_, i) => (i === colCount - 1 ? 1.75 : 0.85));
-  } else {
-    ratios = Array.from({ length: colCount }, () => 1);
-  }
-  const total = ratios.reduce((s, v) => s + v, 0);
-  return ratios.map((r) => (r / total) * CONTENT_WIDTH);
-}
-
 function measureTable(
   block: TableBlock,
   palette: ThemePalette,
   issues: LayoutIssue[],
   measure: TextMeasurer,
 ): MeasuredItem {
+  const width = blockWidth(block);
   const colCount = Math.max(block.headers.length, 1);
-  const colWidths = getColumnWidths(colCount, block.widthPreset ?? 'equal');
+  const weights = block.headers.length ? columnWeights(block) : [100];
+  const total = weights.reduce((sum, value) => sum + value, 0);
+  const colWidths = weights.map((value) => width * value / total);
   const colStarts: number[] = [];
   let accX = MARGIN_X;
   for (let i = 0; i < colCount; i += 1) {
@@ -1834,7 +1883,11 @@ function measureTable(
   }
   const numericSet = new Set(block.numericCols ?? []);
   const cellPadX = colCount >= 5 ? 14 : colCount === 4 ? 18 : 20;
-  const cellPadY = 20;
+  const cellPadY = block.layout?.padding ?? 20;
+  if (colWidths.some((w) => w < 2 * cellPadX + 40)) {
+    issues.push({ section: 'table', blockId: block.id, label: 'Column too narrow',
+      message: 'Widen the narrowest column or increase the table width.' });
+  }
 
   if (colCount > 6) {
     issues.push({
@@ -1856,7 +1909,7 @@ function measureTable(
   if (titleText) {
     const tWrap = wrapText(
       titleText.toUpperCase(),
-      CONTENT_WIDTH,
+      width,
       15,
       1,
       { mono: true, bold: true, letterSpacing: 1.8 },
@@ -1900,7 +1953,7 @@ function measureTable(
 
   const maxHeaderLines = Math.max(...wrappedHeaders.map((h) => h.length), 1);
   const headerHeight = Math.max(
-    64,
+    40,
     maxHeaderLines * headerLineHeight + cellPadY * 2 - 4,
   );
 
@@ -1923,7 +1976,7 @@ function measureTable(
     });
     const maxLines = Math.max(...cells.map((c) => c.length), 1);
     const height = Math.max(
-      72,
+      44,
       maxLines * cellLineHeight + cellPadY * 2 - 2,
     );
     return { cells, height };
@@ -1970,7 +2023,7 @@ function measureTable(
         kind: 'rect',
         x: MARGIN_X,
         y,
-        width: CONTENT_WIDTH,
+        width,
         height: headerHeight,
         fill: palette.tableHeaderBg,
       });
@@ -1978,7 +2031,7 @@ function measureTable(
         kind: 'line',
         x1: MARGIN_X,
         y1: y,
-        x2: MARGIN_X + CONTENT_WIDTH,
+        x2: MARGIN_X + width,
         y2: y,
         stroke: palette.inkPrimary,
         strokeWidth: 2,
@@ -2012,7 +2065,7 @@ function measureTable(
         kind: 'line',
         x1: MARGIN_X,
         y1: y,
-        x2: MARGIN_X + CONTENT_WIDTH,
+        x2: MARGIN_X + width,
         y2: y,
         stroke: palette.id === 'blueprint' ? palette.surfaceBorder : '#94A3B8',
         strokeWidth: 1.5,
@@ -2026,7 +2079,7 @@ function measureTable(
             kind: 'rect',
             x: MARGIN_X,
             y: y + 1,
-            width: CONTENT_WIDTH,
+            width,
             height: row.height - 2,
             fill: palette.accentSoft,
           });
@@ -2045,7 +2098,7 @@ function measureTable(
             kind: 'line',
             x1: MARGIN_X,
             y1: y,
-            x2: MARGIN_X + CONTENT_WIDTH,
+            x2: MARGIN_X + width,
             y2: y,
             stroke: palette.divider,
             strokeWidth: 1.2,
@@ -2100,7 +2153,7 @@ function measureTable(
         kind: 'line',
         x1: MARGIN_X,
         y1: y,
-        x2: MARGIN_X + CONTENT_WIDTH,
+        x2: MARGIN_X + width,
         y2: y,
         stroke: palette.divider,
         strokeWidth: 1.2,
@@ -2129,14 +2182,16 @@ function measureTags(
   issues: LayoutIssue[],
   measure: TextMeasurer,
 ): MeasuredItem {
+  const width = blockWidth(block);
+  const type = typography(block);
   const cleanTags = block.items.map((t) => t.trim()).filter(Boolean);
-  const fontSize = 16;
+  const fontSize = type.size(16);
   const letterSpacing = 1.4;
-  const padX = 16;
-  const tagHeight = 38;
-  const gapX = 10;
-  const gapY = 10;
-  const maxRows = 3;
+  const padX = type.space(16);
+  const tagHeight = fontSize + type.space(22);
+  const gapX = type.space(10);
+  const gapY = type.space(10);
+  const maxRows = Math.ceil(ARTBOARD_HEIGHT / (tagHeight + gapY));
 
   interface PlacedTag {
     text: string;
@@ -2157,13 +2212,13 @@ function measureTags(
       bold: true,
       letterSpacing,
     });
-    const tagW = Math.min(CONTENT_WIDTH, Math.ceil(textW + padX * 2));
+    const tagW = Math.min(width, Math.ceil(textW + padX * 2));
 
-    if (textW + padX * 2 > CONTENT_WIDTH) {
+    if (textW + padX * 2 > width) {
       clipped = true;
     }
 
-    if (cursorX > 0 && cursorX + tagW > CONTENT_WIDTH) {
+    if (cursorX > 0 && cursorX + tagW > width) {
       row += 1;
       cursorX = 0;
     }
@@ -2215,7 +2270,7 @@ function measureTags(
         out.push({
           kind: 'text',
           x: tag.x + tag.width / 2,
-          y: y + tagHeight / 2 + 5.5,
+          y: y + tagHeight / 2 + fontSize * (5.5 / 16),
           content: tag.text,
           fontFamily: MONO_FONT_STACK,
           fontSize,
@@ -2671,7 +2726,9 @@ export function buildPostLayout(
     if (prev.kind === 'headline' && next.kind === 'code') return 28;
     if (prev.kind === 'headline' && next.kind === 'tags') return 32;
     if (prev.kind === 'headline' && next.kind === 'comparison-row') return 30;
-    if (prev.kind === 'comparison-row' && next.kind === 'comparison-row') return 20;
+    if (prev.kind === 'comparison-row' && next.kind === 'comparison-row') {
+      return (prev.cardSpacing ?? 10) + (next.cardSpacing ?? 10);
+    }
     if (prev.kind === 'table' && next.kind === 'takeaway') return 32;
     if (next.kind === 'takeaway') return 30;
     return 30;
@@ -2689,7 +2746,7 @@ export function buildPostLayout(
     issues.push({
       section: 'layout',
       label: 'Vertical overflow',
-      message: `Content exceeds the artboard height by ${Math.round(totalHeight - availableHeight)}px. Trim or remove a block to export.`,
+      message: `Content exceeds the artboard height by ${Math.ceil(totalHeight - availableHeight)}px. Reduce spacing, text size or content to export.`,
     });
   }
 

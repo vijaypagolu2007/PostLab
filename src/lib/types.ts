@@ -53,26 +53,39 @@ export interface TableCellCoord {
   col: number;
 }
 
-export interface HeadlineBlock {
+export interface BlockLayout {
+  width?: number;
+  font?: number;
+  spacing?: number;
+  padding?: number;
+  plotHeight?: number;
+  columns?: number[];
+}
+
+interface AdjustableBlock {
+  layout?: BlockLayout;
+}
+
+export interface HeadlineBlock extends AdjustableBlock {
   id: string;
   type: 'headline';
   text: string;
   highlight?: string;
 }
 
-export interface BodyBlock {
+export interface BodyBlock extends AdjustableBlock {
   id: string;
   type: 'body';
   text: string;
 }
 
-export interface TagsBlock {
+export interface TagsBlock extends AdjustableBlock {
   id: string;
   type: 'tags';
   items: string[];
 }
 
-export interface ComparisonBlock {
+export interface ComparisonBlock extends AdjustableBlock {
   id: string;
   type: 'comparison';
   label: string;
@@ -81,7 +94,7 @@ export interface ComparisonBlock {
   variant?: ComparisonVariant;
 }
 
-export interface TableBlock {
+export interface TableBlock extends AdjustableBlock {
   id: string;
   type: 'table';
   title: string;
@@ -93,7 +106,7 @@ export interface TableBlock {
   numericCols?: number[];
 }
 
-export interface HeroBlock {
+export interface HeroBlock extends AdjustableBlock {
   id: string;
   type: 'hero';
   value: string;
@@ -110,7 +123,7 @@ export interface ListItem {
   checked?: boolean;
 }
 
-export interface ListBlock {
+export interface ListBlock extends AdjustableBlock {
   id: string;
   type: 'list';
   title: string;
@@ -123,7 +136,7 @@ export interface CodeLine {
   text: string;
 }
 
-export interface CodeBlock {
+export interface CodeBlock extends AdjustableBlock {
   id: string;
   type: 'code';
   title: string;
@@ -141,7 +154,7 @@ export interface BarItem {
   featured?: boolean;
 }
 
-export interface BarsBlock {
+export interface BarsBlock extends AdjustableBlock {
   id: string;
   type: 'bars';
   chartType?: ChartType;
@@ -158,7 +171,7 @@ export interface BarsBlock {
   binCount?: number | null;
 }
 
-export interface ImageBlock {
+export interface ImageBlock extends AdjustableBlock {
   id: string;
   type: 'image';
   imageId?: string;
