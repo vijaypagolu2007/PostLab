@@ -391,7 +391,7 @@ function sanitizeImageRecord(raw: unknown): ImageRecord | null {
       obj.mimeType !== 'image/jpeg' &&
       obj.mimeType !== 'image/webp') ||
     typeof obj.dataUrl !== 'string' ||
-    !obj.dataUrl.startsWith('data:image/') ||
+    !obj.dataUrl.startsWith('data:' + obj.mimeType + ';base64,') ||
     typeof obj.naturalWidth !== 'number' ||
     obj.naturalWidth <= 0 ||
     typeof obj.naturalHeight !== 'number' ||

@@ -43,7 +43,9 @@ async function fetchAsBase64DataUrl(url: string): Promise<string | null> {
   })();
 
   dataUrlCache.set(url, promise);
-  return promise;
+  const result = await promise;
+  if (!result) dataUrlCache.delete(url);
+  return result;
 }
 
 function collectUsedFontKeys(doc: LayoutDocument): Map<string, Set<string>> {
@@ -166,10 +168,10 @@ export async function buildEmbeddedFontCss(
       : await Promise.all(
           jobs.map(async (job) => {
             const dataUrl = await fetchAsBase64DataUrl(job.url);
-            if (!dataUrl) return null;
+            if (!dataUrl) throw new Error('Could not embed a font. Retry SVG or download PNG.');
             return `@font-face{font-family:"${job.family}";font-style:normal;font-weight:${job.weight};src:url("${dataUrl}") format("woff2");}`;
           }),
         );
 
-  return [customCss, ...entries.filter((e): e is string => Boolean(e))].join('');
+  return [customCss, ...entries].join('');
 }

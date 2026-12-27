@@ -1206,3 +1206,10 @@ test('switchChartType updates misleading default labels on Data Snapshot without
   assert.equal(editedLine.unitLabel, 'p95 run #4');
   assert.equal(editedLine.yAxisLabel, 'Requests');
 });
+
+test('SVG escapes pasted controls and lone surrogates while preserving valid Unicode', () => {
+  const doc = buildPostLayout(clonePresetSeed('headline'));
+  doc.title = '🚀 & <test>\u0001\uD800\uFFFF\n';
+  const svg = serializeLayoutToSvg(doc);
+  assert.ok(svg.includes('<title>🚀 &amp; &lt;test&gt;\uFFFD\uFFFD\uFFFD\n</title>'));
+});

@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { AlertTriangle, Plus, RotateCcw, Star, X } from 'lucide-react';
 import {
   computeChartDomain,
@@ -6,7 +7,7 @@ import {
   parseNumericObservations,
   switchChartType,
 } from '../lib/chartMath';
-import { isValidHex } from '../lib/themes';
+import { getContrastRatio, isValidHex } from '../lib/themes';
 import type { BarsBlock, ChartType } from '../lib/types';
 
 interface ChartBlockEditorProps {
@@ -29,12 +30,19 @@ export function ChartBlockEditor({
   inputBase,
   onUpdate,
 }: ChartBlockEditorProps) {
+  // A native number field temporarily reads as empty while typing a sign or exponent.
+  // Keep the last valid observation until entry is complete.
+  const [emptyRow, setEmptyRow] = useState<number | null>(null);
+  const addRow = useRef<HTMLButtonElement>(null);
+  const colorInput = useRef<HTMLInputElement>(null);
   const chartType: ChartType = block.chartType ?? 'horizontal-bar';
   const isHistogram = chartType === 'histogram';
   const isLine = chartType === 'line';
   const showValues = block.showValues !== false;
   const effectiveColor =
     block.seriesColor && isValidHex(block.seriesColor) ? block.seriesColor : accentHex;
+
+  const starColor = getContrastRatio(effectiveColor, '#FFFFFF') >= 4.5 ? '#FFFFFF' : '#000000';
 
   const parsedHist = isHistogram
     ? parseNumericObservations(block.histogramValues ?? '')
@@ -56,27 +64,27 @@ export function ChartBlockEditor({
   const scaleWarning = scaleDomain ? formatScaleWarning(scaleDomain) : null;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 wrap-anywhere">
       {/* Chart type selector */}
       <div>
-        <span className="block text-[11px] font-semibold text-[#334155] mb-1">Chart type</span>
-        <div className="grid grid-cols-2 gap-1.5">
+        <span className="block text-xs font-semibold text-secondary mb-1">Chart type</span>
+        <div role="group" aria-label="Chart type" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-1.5">
           {CHART_TYPE_OPTIONS.map((opt) => (
             <button
               key={opt.value}
               type="button"
               aria-pressed={chartType === opt.value}
               onClick={() => onUpdate((prev) => switchChartType(prev, opt.value))}
-              className={`px-2.5 py-1.5 rounded-md border text-left transition-colors cursor-pointer ${
+              className={`min-h-11 px-2.5 py-2 rounded-md border text-left transition-colors cursor-pointer ${
                 chartType === opt.value
-                  ? 'border-[#19232C] bg-[#19232C] text-white'
-                  : 'border-[#CBD5E1] bg-white text-[#19232C] hover:border-[#19232C]'
+                  ? 'border-focus bg-action text-white'
+                  : 'border-line bg-panel text-ink hover:border-focus'
               }`}
             >
               <span className="block text-xs font-semibold leading-tight">{opt.label}</span>
               <span
-                className={`block text-[10px] leading-tight mt-0.5 ${
-                  chartType === opt.value ? 'text-[#CBD5E1]' : 'text-[#64748B]'
+                className={`block text-xs leading-tight mt-0.5 ${
+                  chartType === opt.value ? 'text-white/90' : 'text-muted'
                 }`}
               >
                 {opt.hint}
@@ -87,13 +95,13 @@ export function ChartBlockEditor({
       </div>
 
       {/* Title & Unit */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2">
         <div>
           <label
             htmlFor={`block-${block.id}-bars-title`}
-            className="block text-[11px] font-semibold text-[#334155] mb-1"
+            className="block text-xs font-semibold text-secondary mb-1"
           >
-            Chart title <span className="font-normal text-[#64748B]">(optional)</span>
+            Chart title <span className="font-normal text-muted">(optional)</span>
           </label>
           <input
             id={`block-${block.id}-bars-title`}
@@ -107,15 +115,15 @@ export function ChartBlockEditor({
                   ? 'Trend over order'
                   : 'Category comparison'
             }
-            className={`${inputBase} h-9 text-xs border-[#CBD5E1]`}
+            className={`${inputBase} min-h-11 text-xs border-line`}
           />
         </div>
         <div>
           <label
             htmlFor={`block-${block.id}-bars-unit`}
-            className="block text-[11px] font-semibold text-[#334155] mb-1"
+            className="block text-xs font-semibold text-secondary mb-1"
           >
-            Units / note <span className="font-normal text-[#64748B]">(optional)</span>
+            Units / note <span className="font-normal text-muted">(optional)</span>
           </label>
           <input
             id={`block-${block.id}-bars-unit`}
@@ -123,19 +131,19 @@ export function ChartBlockEditor({
             value={block.unitLabel ?? ''}
             onChange={(e) => onUpdate((prev) => ({ ...prev, unitLabel: e.target.value }))}
             placeholder="ms, checks, requests"
-            className={`${inputBase} h-9 text-xs border-[#CBD5E1]`}
+            className={`${inputBase} min-h-11 text-xs border-line`}
           />
         </div>
       </div>
 
       {/* Axis labels */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2">
         <div>
           <label
             htmlFor={`block-${block.id}-xaxis`}
-            className="block text-[11px] font-semibold text-[#334155] mb-1"
+            className="block text-xs font-semibold text-secondary mb-1"
           >
-            X-axis label <span className="font-normal text-[#64748B]">(optional)</span>
+            X-axis label <span className="font-normal text-muted">(optional)</span>
           </label>
           <input
             id={`block-${block.id}-xaxis`}
@@ -143,16 +151,16 @@ export function ChartBlockEditor({
             value={block.xAxisLabel ?? ''}
             onChange={(e) => onUpdate((prev) => ({ ...prev, xAxisLabel: e.target.value }))}
             placeholder={isHistogram ? 'Observed value range' : isLine ? 'Day / Sprint' : 'Category'}
-            className={`${inputBase} h-8 text-xs border-[#CBD5E1]`}
+            className={`${inputBase} min-h-11 text-xs border-line`}
           />
         </div>
         {chartType !== 'horizontal-bar' && (
           <div>
             <label
               htmlFor={`block-${block.id}-yaxis`}
-              className="block text-[11px] font-semibold text-[#334155] mb-1"
+              className="block text-xs font-semibold text-secondary mb-1"
             >
-              Y-axis label <span className="font-normal text-[#64748B]">(optional)</span>
+              Y-axis label <span className="font-normal text-muted">(optional)</span>
             </label>
             <input
               id={`block-${block.id}-yaxis`}
@@ -160,50 +168,54 @@ export function ChartBlockEditor({
               value={block.yAxisLabel ?? ''}
               onChange={(e) => onUpdate((prev) => ({ ...prev, yAxisLabel: e.target.value }))}
               placeholder={isHistogram ? 'Count (frequency)' : 'Measured value'}
-              className={`${inputBase} h-8 text-xs border-[#CBD5E1]`}
+              className={`${inputBase} min-h-11 text-xs border-line`}
             />
           </div>
         )}
       </div>
 
       {/* Series color & display toggles */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <label
             htmlFor={`block-${block.id}-series-color`}
-            className="text-[11px] font-semibold text-[#334155]"
+            className="text-xs font-semibold text-secondary"
           >
             Series color
           </label>
           <input
             id={`block-${block.id}-series-color`}
+            ref={colorInput}
             type="color"
             value={effectiveColor}
             onChange={(e) =>
               onUpdate((prev) => ({ ...prev, seriesColor: e.target.value.toUpperCase() }))
             }
-            className="w-7 h-6 rounded border border-[#CBD5E1] cursor-pointer bg-white p-0"
+            className="size-11 rounded border border-line cursor-pointer bg-panel p-0"
           />
           {block.seriesColor ? (
             <button
               type="button"
-              onClick={() => onUpdate((prev) => ({ ...prev, seriesColor: undefined }))}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#526273] hover:text-[#19232C] cursor-pointer"
+              onClick={() => {
+                onUpdate((prev) => ({ ...prev, seriesColor: undefined }));
+                colorInput.current?.focus();
+              }}
+              className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-muted hover:text-ink cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
               <span>Use theme</span>
             </button>
           ) : (
-            <span className="text-[11px] text-[#64748B]">Theme accent</span>
+            <span className="text-xs text-muted">Theme accent</span>
           )}
         </div>
 
-        <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#334155] cursor-pointer">
+        <label className="inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-secondary cursor-pointer">
           <input
             type="checkbox"
             checked={showValues}
             onChange={(e) => onUpdate((prev) => ({ ...prev, showValues: e.target.checked }))}
-            className="rounded border-[#CBD5E1] accent-[#19232C]"
+            className="size-4 rounded border-line accent-focus"
           />
           <span>Show values</span>
         </label>
@@ -215,10 +227,10 @@ export function ChartBlockEditor({
           <div>
             <label
               htmlFor={`block-${block.id}-hist-values`}
-              className="block text-[11px] font-semibold text-[#334155] mb-1"
+              className="block text-xs font-semibold text-secondary mb-1"
             >
               Numeric observations{' '}
-              <span className="font-normal text-[#64748B]">(comma, space, or newline separated)</span>
+              <span className="font-normal text-muted">(comma, space, or newline separated)</span>
             </label>
             <textarea
               id={`block-${block.id}-hist-values`}
@@ -226,15 +238,15 @@ export function ChartBlockEditor({
               value={block.histogramValues ?? ''}
               onChange={(e) => onUpdate((prev) => ({ ...prev, histogramValues: e.target.value }))}
               placeholder="12, 14, 15, 18, 19, 20, 21, 22, 24"
-              className={`${inputBase} resize-y font-mono text-xs leading-relaxed border-[#CBD5E1]`}
+              className={`${inputBase} resize-y font-mono text-xs leading-relaxed border-line`}
             />
             {parsedHist && (
-              <p className="mt-1 font-mono text-[11px] text-[#526273] tabular-nums">
+              <p className="mt-1 font-mono text-xs text-muted tabular-nums">
                 Parsed n = {parsedHist.values.length} valid values · {histBins.length} equal-width bins
               </p>
             )}
             {parsedHist && parsedHist.invalidTokens.length > 0 && (
-              <p className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-[#B42318]">
+              <p role="status" className="mt-1 flex items-center gap-1.5 text-xs font-medium text-danger">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>
                   Ignored non-numeric entries: {parsedHist.invalidTokens.slice(0, 5).join(', ')}
@@ -247,9 +259,9 @@ export function ChartBlockEditor({
           <div className="flex flex-wrap items-center gap-2">
             <label
               htmlFor={`block-${block.id}-bins`}
-              className="text-[11px] font-semibold text-[#334155]"
+              className="text-xs font-semibold text-secondary"
             >
-              Bins <span className="font-normal text-[#64748B]">(blank = auto)</span>
+              Bins <span className="font-normal text-muted">(blank = auto)</span>
             </label>
             <input
               id={`block-${block.id}-bins`}
@@ -270,7 +282,7 @@ export function ChartBlockEditor({
                 }));
               }}
               placeholder="Auto"
-              className={`${inputBase} h-8 w-24 font-mono text-xs border-[#CBD5E1]`}
+              className={`${inputBase} min-h-11 w-24 max-w-full font-mono text-xs border-line`}
             />
           </div>
         </div>
@@ -278,13 +290,13 @@ export function ChartBlockEditor({
         <div className="space-y-2.5">
           {/* Scale min / max */}
           <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">
               <div className="min-w-0">
                 <label
                   htmlFor={`block-${block.id}-bars-min`}
-                  className="block text-[11px] font-semibold text-[#334155] mb-1"
+                  className="block text-xs font-semibold text-secondary mb-1"
                 >
-                  Scale min <span className="font-normal text-[#64748B]">(auto)</span>
+                  Scale min <span className="font-normal text-muted">(auto)</span>
                 </label>
                 <input
                   id={`block-${block.id}-bars-min`}
@@ -300,15 +312,15 @@ export function ChartBlockEditor({
                     }));
                   }}
                   placeholder={isLine ? 'Auto' : '0'}
-                  className={`${inputBase} h-8 w-full min-w-0 font-mono text-xs border-[#CBD5E1]`}
+                  className={`${inputBase} min-h-11 w-full min-w-0 font-mono text-xs border-line`}
                 />
               </div>
               <div className="min-w-0">
                 <label
                   htmlFor={`block-${block.id}-bars-max`}
-                  className="block text-[11px] font-semibold text-[#334155] mb-1"
+                  className="block text-xs font-semibold text-secondary mb-1"
                 >
-                  Scale max <span className="font-normal text-[#64748B]">(auto)</span>
+                  Scale max <span className="font-normal text-muted">(auto)</span>
                 </label>
                 <input
                   id={`block-${block.id}-bars-max`}
@@ -324,7 +336,7 @@ export function ChartBlockEditor({
                     }));
                   }}
                   placeholder="Auto"
-                  className={`${inputBase} h-8 w-full min-w-0 font-mono text-xs border-[#CBD5E1]`}
+                  className={`${inputBase} min-h-11 w-full min-w-0 font-mono text-xs border-line`}
                 />
               </div>
             </div>
@@ -332,7 +344,7 @@ export function ChartBlockEditor({
             {scaleWarning && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-md border border-[#FECDCA] bg-[#FEF3F2] px-2.5 py-2 text-[11px] font-medium text-[#B42318]"
+                className="flex items-start gap-2 rounded-md border border-warning-line bg-warning px-2.5 py-2 text-xs font-medium text-danger"
               >
                 <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
                 <span>{scaleWarning}</span>
@@ -340,14 +352,16 @@ export function ChartBlockEditor({
             )}
           </div>
 
-          {/* Data rows table — stacked cleanly on narrow phones, single-line on sm+ */}
-          <div className="space-y-2 sm:space-y-1.5">
+          {/* Match DOM and visual order at every inspector width. */}
+          <div className="divide-y divide-divider">
             {block.items.map((item, bIdx) => (
               <div
                 key={bIdx}
-                className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-1.5 sm:border-0 sm:bg-transparent sm:p-0 space-y-1.5 sm:space-y-0 sm:grid sm:grid-cols-[1fr_80px_80px_auto_auto] sm:gap-1.5 sm:items-center"
+                role="group"
+                aria-label={`Data row ${bIdx + 1}`}
+                className="space-y-1.5 py-2 first:pt-0 last:pb-0"
               >
-                <div className="flex items-center gap-1.5 sm:contents">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <input
                     type="text"
                     value={item.label}
@@ -361,14 +375,14 @@ export function ChartBlockEditor({
                       }))
                     }
                     placeholder="Label"
-                    className={`${inputBase} h-8 min-w-0 flex-1 px-2 text-xs border-[#CBD5E1]`}
+                    className={`${inputBase} min-h-11 min-w-0 flex-[1_1_5rem] px-2 text-xs border-line`}
                   />
-                  <div className="flex items-center gap-1 sm:contents">
+                  <div className="flex items-center gap-1 ml-auto">
                     <button
                       type="button"
                       aria-label={`Feature row ${bIdx + 1}`}
                       aria-pressed={Boolean(item.featured)}
-                      title="Highlight this item"
+                      data-tip="Highlight this item"
                       onClick={() =>
                         onUpdate((prev) => ({
                           ...prev,
@@ -377,49 +391,57 @@ export function ChartBlockEditor({
                           ),
                         }))
                       }
-                      className={`w-8 h-8 shrink-0 rounded border flex items-center justify-center transition-colors cursor-pointer sm:order-4 ${
+                      className={`size-[44px] shrink-0 rounded border flex items-center justify-center transition-colors cursor-pointer ${
                         item.featured
-                          ? 'border-[#19232C] text-[#19232C]'
-                          : 'border-[#CBD5E1] bg-white text-[#94A3B8] hover:text-[#19232C]'
+                          ? 'border-focus text-ink'
+                          : 'border-line bg-panel text-strong hover:text-ink'
                       }`}
-                      style={item.featured ? { backgroundColor: effectiveColor } : undefined}
+                      style={item.featured ? { backgroundColor: effectiveColor, color: starColor } : undefined}
                     >
                       <Star className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
                       aria-label={`Remove row ${bIdx + 1}`}
-                      onClick={() =>
+                      onClick={() => {
                         onUpdate((prev) => ({
                           ...prev,
                           items: prev.items.filter((_, i) => i !== bIdx),
-                        }))
-                      }
-                      className="w-8 h-8 shrink-0 rounded border border-[#CBD5E1] bg-white flex items-center justify-center text-[#64748B] hover:border-[#B42318] hover:text-[#B42318] cursor-pointer sm:order-5"
+                        }));
+                        if (bIdx === block.items.length - 1) addRow.current?.focus();
+                      }}
+                      className="size-[44px] shrink-0 rounded border border-line bg-panel flex items-center justify-center text-muted hover:border-danger hover:text-danger cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 sm:contents">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-1.5">
                   <input
                     type="number"
                     step="any"
-                    value={Number.isFinite(item.value) ? item.value : 0}
+                    value={emptyRow === bIdx ? '' : item.value}
+                    onBlur={() => setEmptyRow(null)}
                     aria-label={`Data row ${bIdx + 1} numeric value`}
                     onChange={(e) => {
-                      const parsed = Number(e.target.value);
+                      const value = e.currentTarget.valueAsNumber;
+                      if (!Number.isFinite(value)) {
+                        setEmptyRow(bIdx);
+                        return;
+                      }
+                      setEmptyRow(null);
                       onUpdate((prev) => ({
                         ...prev,
-                        items: prev.items.map((it, i) =>
-                          i === bIdx
-                            ? { ...it, value: Number.isFinite(parsed) ? parsed : 0 }
-                            : it,
-                        ),
+                        items: prev.items.map((it, i) => {
+                          if (i !== bIdx) return it;
+                          // Keep Data Snapshot's sample scores in sync. Leave custom text alone.
+                          const sample = prev.id === 'ds-seed-3' && it.displayValue === it.value + '/25';
+                          return { ...it, value, displayValue: sample ? value + '/25' : it.displayValue };
+                        }),
                       }));
                     }}
                     placeholder="Value"
-                    className={`${inputBase} h-8 min-w-0 px-1.5 font-mono text-xs text-right border-[#CBD5E1] sm:order-2`}
+                    className={`${inputBase} min-h-11 min-w-0 px-1.5 font-mono text-xs text-right border-line`}
                   />
                   <input
                     type="text"
@@ -434,7 +456,7 @@ export function ChartBlockEditor({
                       }))
                     }
                     placeholder="Display text"
-                    className={`${inputBase} h-8 min-w-0 px-1.5 font-mono text-xs text-right border-[#CBD5E1] sm:order-3`}
+                    className={`${inputBase} min-h-11 min-w-0 px-1.5 font-mono text-xs text-right border-line`}
                   />
                 </div>
               </div>
@@ -442,6 +464,7 @@ export function ChartBlockEditor({
           </div>
 
           <button
+            ref={addRow}
             type="button"
             onClick={() =>
               onUpdate((prev) => ({
@@ -452,7 +475,7 @@ export function ChartBlockEditor({
                 ],
               }))
             }
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-[#19232C] bg-[#F1F5F9] hover:bg-[#E2E8F0] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+            className="inline-flex min-h-11 items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-ink bg-raised hover:bg-hover cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{isLine ? 'Add point' : 'Add bar'}</span>

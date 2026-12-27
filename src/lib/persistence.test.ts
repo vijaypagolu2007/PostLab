@@ -4,6 +4,7 @@ import {
   canReleaseAsset, createInitialWorkspace, imageIds, LEGACY_STORAGE_KEY_V2,
   openWorkspace, presetChanged, saveDrafts, STORAGE_KEY,
 } from './defaults';
+import { loadCustomFonts } from './customFonts';
 import { deleteStoredImage, loadStoredImages, saveStoredImage } from './imageStore';
 import type { ImageRecord } from './imageStore';
 import type { PresetId } from './types';
@@ -115,4 +116,21 @@ test('fallback writes preserve siblings and reject oversized or protected change
   assert.equal(await deleteStoredImage('a', () => false), false);
   assert.ok(await deleteStoredImage('b', () => true));
   assert.deepEqual(await loadStoredImages(), [image]);
+});
+
+test('stored media must match its declared type and generated font family', async t => {
+  const storage = browser(t);
+  storage.setItem('bobbys-post-lab:images:v1', JSON.stringify([{
+    id: 'photo', fileName: 'photo.png', mimeType: 'image/png', naturalWidth: 1, naturalHeight: 1,
+    dataUrl: 'data:image/svg+xml;base64,AA==',
+  }]));
+  await assert.rejects(loadStoredImages(), /Unreadable asset/);
+  const font = {
+    id: 'sample', familyName: 'BobbyCustom_sample', label: 'Sample', format: 'woff2',
+    mimeType: 'font/woff2', dataUrl: 'data:font/woff2;base64,AA==',
+  };
+  for (const change of [{ familyName: 'BobbyCustom_other' }, { dataUrl: font.dataUrl + ']]>' }]) {
+    storage.setItem('bobbys-post-lab:custom-fonts:v1', JSON.stringify([{ ...font, ...change }]));
+    await assert.rejects(loadCustomFonts(), /Unreadable asset/);
+  }
 });

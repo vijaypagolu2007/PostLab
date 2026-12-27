@@ -292,11 +292,12 @@ function sanitizeStoredRecord(raw: unknown): CustomFontRecord | null {
     !obj.id ||
     typeof obj.label !== 'string' ||
     typeof obj.familyName !== 'string' ||
-    !obj.familyName.startsWith('BobbyCustom_') ||
+    obj.familyName !== makeCustomFontFamilyName(obj.id) ||
     (obj.format !== 'ttf' && obj.format !== 'otf' && obj.format !== 'woff2') ||
-    typeof obj.mimeType !== 'string' ||
+    obj.mimeType !== getFontMimeType(obj.format) ||
     typeof obj.dataUrl !== 'string' ||
-    !obj.dataUrl.startsWith('data:font/')
+    !obj.dataUrl.startsWith('data:' + obj.mimeType + ';base64,') ||
+    !/^data:font\/\w+;base64,[A-Za-z0-9+/]+={0,2}$/.test(obj.dataUrl)
   ) {
     return null;
   }

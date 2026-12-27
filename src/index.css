@@ -22,19 +22,50 @@
 @import "@fontsource/source-serif-4/600.css";
 @import "@fontsource/source-serif-4/700.css";
 @import "tailwindcss";
+@import "./studio.css";
 
 @theme {
+  --color-desk: light-dark(#F1F1F6, #15151B);
+  --color-panel: light-dark(#FFFFFF, #202027);
+  --color-subtle: light-dark(#F8F8FB, #292932);
+  --color-raised: light-dark(#F2F2F7, #33333F);
+  --color-track: light-dark(#D6DEE6, #29394C);
+  --color-hover: light-dark(#E2E8F0, #374B62);
+  --color-ink: light-dark(#20202C, #F4F4FC);
+  --color-secondary: light-dark(#334155, #DEE7F2);
+  --color-muted: light-dark(#606375, #B5B6C8);
+  --color-placeholder: light-dark(#59697C, #A6B9CF);
+  --color-line: light-dark(#D9DAE4, #545460);
+  --color-divider: light-dark(#E9E9EF, #383842);
+  --color-strong: light-dark(#63748A, #9BAFC7);
+  --color-action: light-dark(#6442DC, #6442DC);
+  --color-action-hover: light-dark(#5230CA, #5230CA);
+  --color-focus: light-dark(#19232C, #9AC9FF);
+  --color-danger: light-dark(#B42318, #FFADA4);
+  --color-warning: light-dark(#FFF4F2, #472630);
+  --color-warning-line: light-dark(#D9776D, #E78680);
+  --color-success: light-dark(#0F766E, #7EEBD5);
+  --color-success-bg: light-dark(#CCFBF1, #123F40);
+  --color-info: light-dark(#1D4ED8, #9EC5FF);
+  --color-amber: light-dark(#9A4509, #FFD08A);
+
   --font-sans: "Source Sans 3", "Liberation Sans", Arial, sans-serif;
   --font-display: "Manrope", "Liberation Sans", Arial, sans-serif;
   --font-mono: "JetBrains Mono", "Liberation Mono", Menlo, Consolas, monospace;
 }
 
 @layer base {
+  :root { color-scheme: light dark; }
+  :root[data-appearance="light"] { color-scheme: light; }
+  :root[data-appearance="dark"] { color-scheme: dark; }
+
+  :focus-visible { --tw-ring-offset-color: var(--color-panel); }
+
   html,
   body {
     font-family: var(--font-sans);
-    background-color: #e6ebf0;
-    color: #19232c;
+    background-color: var(--color-desk);
+    color: var(--color-ink);
   }
 
   button,
@@ -43,6 +74,11 @@
   textarea {
     font-family: inherit;
   }
+}
+
+/* Keep field boundaries distinct from decorative dividers. */
+:is(input, textarea, select).border-line:not(:focus) {
+  border-color: light-dark(#78869A, #869AB2);
 }
 
 /* Custom crisp scrollbars for the editor rail */
@@ -55,17 +91,12 @@
 }
 
 .editor-scroll::-webkit-scrollbar-thumb {
-  background-color: rgba(25, 35, 44, 0.18);
+  background-color: var(--color-line);
   border-radius: 999px;
 }
 
 .editor-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(25, 35, 44, 0.32);
-}
-
-/* Clean flat studio backdrop behind artboard preview (no dots, grain, or second grid) */
-.desk-mat {
-  background-color: #e6ebf0;
+  background-color: var(--color-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {
