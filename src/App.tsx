@@ -1,4 +1,6 @@
-import { RotateCcw } from 'lucide-react';
+import { EditorAppearance, EditorTooltip } from './components/EditorAppearance';
+import { Modal, Presets, Canvas } from './components/Studio';
+import { Download, Check, AlertTriangle, Layers, SlidersHorizontal, Contact, ChevronsUp, ChevronsDown, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArtboardPreview } from './components/ArtboardPreview';
 import { EditorPanel } from './components/EditorPanel';
@@ -54,9 +56,23 @@ export default function App() {
   const [assetsReady, setAssetsReady] = useState(false);
   const [customFonts, setCustomFonts] = useState<CustomFontRecord[]>([]);
   const [storedImages, setStoredImages] = useState<ImageRecord[]>([]);
-  const [confirmingReset, setConfirmingReset] = useState<boolean>(false);
   const [loadedFontKey, setLoadedFontKey] = useState<string>('');
-  const [previewFit, setPreviewFit] = useState<boolean>(true);
+  const [exporting, setExporting] = useState(false);
+  const [page, setPage] = useState<'Blocks' | 'Design' | 'Details'>('Blocks');
+  const [sheet, setSheet] = useState<'closed' | 'open' | 'large'>('closed');
+  const inspector = useRef<HTMLDivElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  const [inspectorVisible, setInspectorVisible] = useState(false);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setInspectorVisible(entry.contentRect.width > 0));
+    observer.observe(inspector.current!);
+    return () => observer.disconnect();
+  }, []);
+
+  const closeSheet = () => {
+    setSheet('closed');
+    nav.current?.querySelector<HTMLButtonElement>('[data-current=true]')?.focus();
+  };
 
   const activePresetId = workspace.activePresetId;
   const activeState = workspace.drafts[activePresetId];
@@ -72,7 +88,7 @@ export default function App() {
       loadCustomFonts().then(async (records) => {
         const loaded = await Promise.all(records.map(registerCustomFontFace));
         if (loaded.includes(false)) report();
-        if (active) setCustomFonts((prev) => [...records, ...prev]);
+        if (active) setCustomFonts((prev) => [...records.filter((_, i) => loaded[i]), ...prev]);
       }).catch(report),
       loadStoredImages().then((records) => {
         if (active) setStoredImages((prev) => [...records, ...prev]);
@@ -168,7 +184,6 @@ export default function App() {
   );
 
   const updateActiveDraft = (updater: (prev: PostState) => PostState) => {
-    setConfirmingReset(false);
     setWorkspace((prev) => ({
       ...prev,
       drafts: {
@@ -179,7 +194,6 @@ export default function App() {
   };
 
   const handleSelectPreset = (presetId: PresetId) => {
-    setConfirmingReset(false);
     setWorkspace((prev) => ({
       ...prev,
       activePresetId: presetId,
@@ -211,6 +225,7 @@ export default function App() {
       ...prev,
       blocks: [...prev.blocks, newBlock],
     }));
+    return newBlock.id;
   };
 
   const handleUpdateBlock = (
@@ -284,13 +299,14 @@ export default function App() {
     return record;
   };
 
+  const fontNotice = useRef<HTMLDialogElement>(null);
   const handleRemoveCustomFont = async (fontId: string) => {
     const target = customFonts.find((f) => f.id === fontId);
     if (!target) return;
     const key = getCustomFontId(target);
     if (Object.values(workspace.drafts).some((draft) =>
       draft.headlineFont === key || draft.bodyFont === key)) {
-      window.alert('Deselect this font in every preset before removing it.');
+      fontNotice.current?.showModal();
       return;
     }
     if (!(await deleteCustomFont(fontId, () => canReleaseAsset(session, key)))) {
@@ -306,7 +322,6 @@ export default function App() {
     if (!(await saveStoredImage(record))) {
       throw new Error('Image not added. Browser storage is unavailable or full.');
     }
-    setConfirmingReset(false);
     candidates.current.add(record.id);
     setStoredImages((prev) => [...prev, record]);
     // A preset switch during decoding must not redirect the upload.
@@ -341,11 +356,6 @@ export default function App() {
   };
 
   const handleResetPreset = () => {
-    if (isDirtyPreset && !confirmingReset) {
-      setConfirmingReset(true);
-      return;
-    }
-    setConfirmingReset(false);
     setWorkspace((prev) => ({
       ...prev,
       drafts: {
@@ -355,90 +365,98 @@ export default function App() {
     }));
   };
 
-  const missingAsset = assetsReady && (
-    [...imageIds(workspace)].some((id) => !imagesMap.has(id)) ||
-    Object.values(workspace.drafts).some((draft) =>
-      [draft.headlineFont, draft.bodyFont].some((key) =>
-        key?.startsWith('custom:') && !customFonts.some((font) => getCustomFontId(font) === key)))
-  );
-  const warning = draftError || assetError || (missingAsset ? 'A saved draft is missing an image or font. Check previews before exporting.' : '');
+  const missingImage = assetsReady && activeState.blocks.some(block =>
+    block.type === 'image' && block.imageId && !imagesMap.has(block.imageId));
+  const missingFont = assetsReady && [activeState.headlineFont, activeState.bodyFont].some(key =>
+    key?.startsWith('custom:') && !customFonts.some(font => getCustomFontId(font) === key));
+  const assetBlocker = [
+    missingImage && 'Replace the missing image or remove its block.',
+    missingFont && 'Choose an available font in Design.',
+  ].filter(Boolean).join(' ');
+  const warning = draftError || assetError || (assetBlocker && 'Export blocked. ' + assetBlocker);
   const exportLabel = activeState.category.trim() || activePresetId;
 
   return (
-    <div className="min-h-screen lg:h-dvh lg:overflow-hidden flex flex-col bg-[#E6EBF0] text-[#19232C]">
-      {/* Minimal single-row header */}
-      <header className="h-14 shrink-0 px-4 sm:px-6 flex items-center justify-between gap-4 bg-white border-b border-[#D1DAE3]">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span
-            className="w-3.5 h-3.5 rounded-[2px] shrink-0"
-            style={{ backgroundColor: palette.accent }}
-            aria-hidden="true"
-          />
-          <h1 className="text-[15px] sm:text-base font-extrabold tracking-tight text-[#19232C] whitespace-nowrap truncate font-[Manrope]">
-            Bobby’s Post Lab
-          </h1>
-          <span
-            className="hidden sm:inline text-xs text-[#64748B] whitespace-nowrap"
-            aria-hidden="true"
-          >
-            ·
-          </span>
-          <span className="hidden sm:inline font-mono text-xs text-[#5C6B77] whitespace-nowrap tabular-nums">
-            1080 × 1350 Post
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <span className="hidden md:inline text-xs text-[#5C6B77] whitespace-nowrap">
-            {warning ? '' : !assetsReady ? 'Loading assets...' : hasSaved ? 'Saved locally' : 'Local drafts'}
-          </span>
-
-          {confirmingReset ? (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleResetPreset}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-white bg-[#B42318] hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B42318]"
-              >
-                Confirm reset
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmingReset(false)}
-                className="inline-flex items-center px-2.5 py-1.5 rounded-md text-xs font-semibold text-[#334155] border border-[#CBD5E1] bg-white hover:border-[#19232C] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handleResetPreset}
-              disabled={!isDirtyPreset}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold text-[#334155] border border-[#CBD5E1] bg-white hover:border-[#19232C] hover:text-[#19232C] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
-            >
-              <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Reset Preset</span>
-            </button>
-          )}
+    <div className="studio">
+      <EditorTooltip />
+      <dialog
+        ref={fontNotice}
+        aria-labelledby="font-notice"
+        aria-describedby="font-instructions"
+        className="m-auto max-w-[min(22rem,90vw)] rounded-lg border border-line bg-panel p-5 text-ink shadow-lg backdrop:bg-black/50"
+      >
+        <h2 id="font-notice" className="font-bold">Font in use</h2>
+        <p id="font-instructions" className="my-3 text-sm">Deselect this font in every preset before removing it.</p>
+        <form method="dialog" className="text-right">
+          <button className="rounded-md bg-action px-4 py-2 text-sm text-white hover:bg-action-hover">OK</button>
+        </form>
+      </dialog>
+      <header className="studio-header">
+        <h1 aria-label="Bobby’s PostLab">
+          <svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32">
+            <rect width="32" height="32" rx="10" fill="#6947ed"/>
+            <path d="M7 10 19 6v15L7 25z" fill="#beaaff"/>
+            <path d="m13 11 12-4v14l-12 4z" fill="white"/>
+            <path d="m16 15 6-2m-6 5 4-1.33" stroke="#6947ed" strokeWidth="1.8" strokeLinecap="round"/>
+          </svg>
+          <span>PostLab</span>
+        </h1>
+        <Presets active={activePresetId} dirty={isDirtyPreset} reset={handleResetPreset}
+          select={id => { handleSelectPreset(id); setPage('Blocks'); inspector.current?.scrollTo(0, 0); }} />
+        <div className="studio-actions">
+          {!warning && <span className="save-state"><Check size={15} />{!assetsReady ? 'Loading…' : hasSaved ? 'Saved locally' : 'Local drafts'}</span>}
+          <EditorAppearance />
+          <button className="primary" aria-label="Export" aria-haspopup="dialog" onClick={() => setExporting(true)}>
+            <Download size={17} /><span>Export</span>
+          </button>
         </div>
       </header>
-
-      {warning && (
-        <div role="alert" className="sticky top-0 z-20 bg-[#FFF4F2] text-[#8A1C13] px-4 py-2 text-sm font-semibold">
-          {warning}
-        </div>
+      {warning && <div role="alert" className="save-error">{warning}</div>}
+      {doc.issues.length > 0 && (
+        <button className="save-error" onClick={() => setExporting(true)}>
+          <AlertTriangle size={16} /><span>Export blocked · <span className="issue-label">{doc.issues[0].label} · </span>View issues</span>
+        </button>
       )}
-
-      {/* Split studio */}
-      <main className="flex-1 lg:min-h-0 lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(420px,465px)_1fr] items-stretch">
-        <aside
-          aria-label="Post editor controls"
-          className="relative min-w-0 order-2 lg:order-1 bg-white border-t lg:border-t-0 lg:border-r border-[#D1DAE3] lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain editor-scroll"
-        >
-          <div className="p-5 sm:p-6 max-w-2xl mx-auto lg:max-w-none">
+      {exporting && (
+        <Modal title="Export post" close={() => setExporting(false)}>
+          <p>1080 × 1350 px · 4:5 portrait</p>
+          <ExportBar assetBlocker={assetBlocker} loading={!assetsReady || loadedFontKey !== fontKey} doc={doc} exportLabel={exportLabel} customFonts={customFonts} />
+        </Modal>
+      )}
+      <main className="workspace" data-sheet={sheet}>
+        <Canvas grid={activeState.showGrid} toggle={handleToggleGrid}>
+          <ArtboardPreview doc={doc} />
+        </Canvas>
+        <aside aria-label="Post inspector" className="inspector"
+          onKeyDown={e => { if (e.key === 'Escape' && sheet !== 'closed' && !exporting && !document.querySelector('dialog[open]')) closeSheet(); }}>
+          <nav aria-label="Inspector" ref={nav}>
+            {([['Blocks', Layers], ['Design', SlidersHorizontal], ['Details', Contact]] as const).map(([name, Icon]) => (
+              <button key={name} data-current={page === name} aria-controls="inspector-content" aria-expanded={inspectorVisible && page === name}
+                onClick={() => {
+                  setPage(name);
+                  setSheet(current => current === 'closed' ? 'open' : current);
+                  inspector.current?.scrollTo(0, 0);
+                }}>
+                <Icon size={17} />{name}
+              </button>
+            ))}
+            <div className="sheet-actions">
+              <button aria-label={sheet === 'large' ? 'Shrink inspector' : 'Expand inspector'}
+                onClick={() => setSheet(sheet === 'large' ? 'open' : 'large')}>
+                {sheet === 'large' ? <ChevronsDown /> : <ChevronsUp />}
+              </button>
+              <button aria-label="Close inspector" onClick={closeSheet}><X /></button>
+            </div>
+          </nav>
+          <div id="inspector-content" className="inspector-body editor-scroll" ref={inspector}>
+            {page === 'Design' && (
+              <PreviewToolbar themeId={activeState.themeId} accentColor={activeState.accentColor}
+                hasHighlight={hasHighlight} onSelectTheme={handleSelectTheme}
+                onChangeAccent={handleChangeAccent} onResetAccent={handleResetAccent} />
+            )}
             <EditorPanel
-              activePresetId={activePresetId}
+              key={activePresetId}
+              page={page}
               state={activeState}
               issues={doc.issues}
               accentHex={palette.accent}
@@ -448,7 +466,6 @@ export default function App() {
               onRemoveCustomFont={handleRemoveCustomFont}
               onUploadImage={handleUploadImage}
               onRemoveImage={handleRemoveImage}
-              onSelectPreset={handleSelectPreset}
               onMetaChange={handleMetaChange}
               onAddBlock={handleAddBlock}
               onUpdateBlock={handleUpdateBlock}
@@ -457,56 +474,6 @@ export default function App() {
             />
           </div>
         </aside>
-
-        <section
-          aria-label="Live artboard preview and exports"
-          className={`min-w-0 order-1 lg:order-2 desk-mat px-4 py-4 sm:px-6 lg:px-8 lg:py-4 flex flex-col justify-start lg:h-full lg:min-h-0 ${
-            previewFit ? 'lg:overflow-hidden' : 'lg:overflow-y-auto lg:overscroll-contain'
-          }`}
-        >
-          <div
-            className={`w-full max-w-[660px] mx-auto flex flex-col gap-3 ${
-              previewFit ? 'lg:h-full lg:min-h-0' : 'lg:my-auto'
-            }`}
-          >
-            <div className="shrink-0">
-              <PreviewToolbar
-                showGrid={activeState.showGrid}
-                previewFit={previewFit}
-                themeId={activeState.themeId}
-                accentColor={activeState.accentColor}
-                hasHighlight={hasHighlight}
-                onToggleGrid={handleToggleGrid}
-                onToggleFit={() => setPreviewFit((v) => !v)}
-                onSelectTheme={handleSelectTheme}
-                onChangeAccent={handleChangeAccent}
-                onResetAccent={handleResetAccent}
-              />
-            </div>
-
-            <div
-              className={
-                previewFit
-                  ? 'w-full max-w-[465px] mx-auto lg:max-w-none lg:flex-1 lg:min-h-0 lg:flex lg:items-center lg:justify-center'
-                  : 'w-full max-h-[65dvh] overflow-auto lg:max-h-none lg:overflow-visible mx-auto'
-              }
-            >
-              <div
-                className={
-                  previewFit
-                    ? 'w-full lg:h-full lg:w-auto lg:max-w-full aspect-[4/5]'
-                    : 'w-[1080px] lg:w-full aspect-[4/5]'
-                }
-              >
-                <ArtboardPreview doc={doc} />
-              </div>
-            </div>
-
-            <div className="shrink-0">
-              <ExportBar loading={!assetsReady || loadedFontKey !== fontKey} doc={doc} exportLabel={exportLabel} customFonts={customFonts} />
-            </div>
-          </div>
-        </section>
       </main>
     </div>
   );

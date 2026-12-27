@@ -2,6 +2,8 @@ import type { LayoutDocument, SvgPrimitive } from './types';
 
 function escapeXml(value: string): string {
   return value
+    // XML 1.0 forbids these code points even inside escaped text. Keep valid pairs intact.
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu, '\uFFFD')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

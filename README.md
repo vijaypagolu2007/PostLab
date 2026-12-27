@@ -4,14 +4,18 @@
 
 PostLab is a browser-based editor for **1080 × 1350** visual posts. Start from a template, arrange text, diagrams and data on a 4:5 artboard, then download a PNG or SVG. Each preset keeps a separate draft in your browser.
 
-![Desktop editor showing the Headline preset, typography controls and live artboard](docs/screenshots/editor.png)
+![Desktop editor showing the Headline preset, block controls and live artboard](docs/screenshots/editor.png)
 
 ## Make a post
 
 1. Pick **Data Snapshot** to try a table and chart together, or **Blank Post** to start from scratch.
-2. Edit the masthead, reorder blocks and choose a theme. On a phone, use **Zoom in** to inspect the artboard, scroll within it and tap **Fit** to return.
+2. Reorder content in **Blocks**, choose the post theme and fonts in **Design**, and edit the masthead in **Details**.
 3. Check the preview. PostLab flags overflowing content and invalid chart bounds before export.
-4. Download a **PNG** to publish a flat image or an **SVG** to keep the text and shapes editable.
+4. Open **Export** and download a **PNG** to publish a flat image or an **SVG** to keep the text and shapes editable.
+
+On a phone, tap **Blocks**, **Design** or **Details** to open the inspector. Expand it for more room or close it to see the full post. Use **+** to zoom in and tap the percentage to fit the artboard again.
+
+The header’s **Light**, **Dark** and **System** settings change the workspace only. PostLab remembers this preference in your browser. **System** follows the device appearance.
 
 Open **Size & spacing** on a block to adjust its width and typography, padding or plot height. In a table, choose **Custom** under **Column widths** to redistribute space between columns. Images have dedicated size and crop controls. **Reset layout** restores the block’s sizing without removing its content.
 
@@ -34,12 +38,23 @@ Open **Size & spacing** on a block to adjust its width and typography, padding o
 
 ## Run locally
 
-Use Node.js 24 and Bun 1.5 (the versions used for verification). From the repository root, run
+Use Node.js 24. The repository uses Bun 1.5 and the checked-in `bun.lock`. From the repository root, run
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun run dev
 ```
+
+### Windows Command Prompt
+
+If Bun is unavailable, use npm from the repository root.
+
+```bat
+npm install --no-package-lock
+npm run dev
+```
+
+This resolves the version ranges in `package.json` without creating a second lockfile. Use the frozen Bun installation above to reproduce the locked versions.
 
 Open [localhost:3000](http://localhost:3000). The editor needs no API key, environment file, database server or sign-in. The development server listens on all interfaces for hosted development. Use a trusted network.
 
@@ -49,6 +64,8 @@ Open [localhost:3000](http://localhost:3000). The editor needs no API key, envir
 | `bun run test` | Run the Node test suite through `tsx`. |
 | `bun run build` | Produce the static site in `dist/`. |
 | `bun run preview` | Serve the production build locally. |
+
+With npm, replace `bun run` with `npm run` in the table. Stop the development server with Ctrl+C before reusing the same terminal.
 
 ## Deploy to Vercel
 
@@ -83,6 +100,7 @@ The UI uses React, TypeScript, Tailwind CSS and Lucide. Vite bundles the applica
 - **Looking for an older draft?** Vercel and AI Studio use different website origins, so they do not share drafts. To reopen a draft saved on AI Studio, visit the [legacy AI Studio demo](https://bobbypostlab.ai.studio) in the same browser profile you used to create it.
 - **Keep one editing tab open.** If storage fills up or another tab changes the saved workspace, check the warning and export before reloading. Downloads contain the finished post. They cannot restore an editable draft.
 - **Removing an image** releases its local copy after the draft saves and no other draft references it. Resetting a preset affects that preset only. Deselect a custom font in every draft before removing it.
+- **Missing assets block export for the affected post.** Replace or remove a missing image block, or choose an available font in **Design**. If a bundled font fails to embed, retry SVG or choose PNG.
 - **SVG files are inspectable.** PostLab renders image frames into transparent PNGs at up to four times artboard density. This removes the original file and pixels outside the crop. Visible image layers, text and embedded font files can still be extracted. Use fonts you have permission to redistribute. For sensitive material, redact the source before importing it and share a flattened PNG.
 - **Rendering varies by viewer.** Some SVG viewers substitute fonts or ignore embedded styles. Bundled SVG font embedding targets Latin subsets. Choose PNG when exact appearance matters.
 
@@ -90,4 +108,17 @@ The UI uses React, TypeScript, Tailwind CSS and Lucide. Vite bundles the applica
 
 The [block sizing suite](src/lib/blockLayout.test.ts) checks resizing, resets, chart labels and saved settings. The [layout suite](src/lib/quizLayout.test.ts) covers presets, themes, wrapping, chart scales, image placement, font validation and SVG output. The [persistence suite](src/lib/persistence.test.ts) covers reloads, stale tabs, failed saves, shared assets and fallback storage.
 
-For a browser smoke test, open Data Snapshot, change chart types and reload. Add an image and custom font to a blank draft, crop the image and download both formats. Check the PNG dimensions, inspect the embedded SVG image and repeat at a phone width. Browser interactions are separate from the Node suite.
+### Browser verification
+
+The [workspace](tests/studio.browser.cjs), [block](tests/blocks.browser.cjs) and [release](tests/release.browser.cjs) tests use local Chrome with isolated browser storage. They serve files from `dist/` without a running Vite server. On Windows CMD, install the optional test driver separately from the project.
+
+```bat
+npm run build
+npm install --prefix "%TEMP%\postlab-qa" --ignore-scripts --no-package-lock playwright-core@1.61.1
+set "NODE_PATH=%TEMP%\postlab-qa\node_modules"
+node --test --test-concurrency=1 "tests/*.browser.cjs"
+```
+
+The browser checks cover real downloads, local imports, shared images, draft conflicts, quota errors, keyboard focus, system appearance and responsive layouts. Test data stays in an isolated browser context. Native text-field undo and redo depend on the browser. Block changes have no undo history.
+
+See the [release checks](docs/release-checks.md) for the tested environment, measured results and coverage limits.

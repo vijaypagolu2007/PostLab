@@ -15,7 +15,13 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { getCustomFontId, type CustomFontRecord } from '../lib/customFonts';
-import { PRESET_LIST } from '../lib/defaults';
+import { Modal } from './Studio';
+import { Heading, AlignLeft, Tags, Columns2, Table2, Hash, List, Code2, ChartColumn, Image, ChevronDown } from 'lucide-react';
+
+const blockIcons = {
+  headline: Heading, body: AlignLeft, tags: Tags, comparison: Columns2, table: Table2,
+  hero: Hash, list: List, code: Code2, bars: ChartColumn, image: Image,
+};
 import {
   BODY_FONT_OPTIONS,
   DEFAULT_BODY_FONT,
@@ -39,12 +45,11 @@ import type {
   ListStyle,
   PostBlock,
   PostState,
-  PresetId,
   TableWidthPreset,
 } from '../lib/types';
 
 interface EditorPanelProps {
-  activePresetId: PresetId;
+  page: 'Blocks' | 'Design' | 'Details';
   state: PostState;
   issues: LayoutIssue[];
   accentHex: string;
@@ -54,7 +59,6 @@ interface EditorPanelProps {
   onRemoveCustomFont: (fontId: string) => void;
   onUploadImage: (blockId: string, file: File) => Promise<void>;
   onRemoveImage: (blockId: string) => void;
-  onSelectPreset: (presetId: PresetId) => void;
   onMetaChange: (
     patch: Partial<
       Pick<
@@ -71,14 +75,14 @@ interface EditorPanelProps {
       >
     >,
   ) => void;
-  onAddBlock: (type: BlockType) => void;
+  onAddBlock: (type: BlockType) => string;
   onUpdateBlock: (blockId: string, updater: (block: PostBlock) => PostBlock) => void;
   onMoveBlock: (index: number, direction: -1 | 1) => void;
   onRemoveBlock: (blockId: string) => void;
 }
 
 const inputBase =
-  'w-full rounded-md border bg-white px-3 py-2 text-sm text-[#19232C] placeholder:text-[#7A8692] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C] focus-visible:border-[#19232C]';
+  'w-full rounded-md border bg-panel px-3 py-2 text-sm text-ink placeholder:text-placeholder transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:border-focus';
 
 const BLOCK_TYPE_LABEL: Record<BlockType, string> = {
   headline: 'Headline',
@@ -134,7 +138,7 @@ const CODE_KIND_OPTIONS: Array<{ value: CodeLineKind; symbol: string; title: str
 ];
 
 export function EditorPanel({
-  activePresetId,
+  page,
   state,
   issues,
   accentHex,
@@ -144,7 +148,6 @@ export function EditorPanel({
   onRemoveCustomFont,
   onUploadImage,
   onRemoveImage,
-  onSelectPreset,
   onMetaChange,
   onAddBlock,
   onUpdateBlock,
@@ -181,7 +184,7 @@ export function EditorPanel({
   };
 
   const borderClass = (hasErr: boolean) =>
-    hasErr ? 'border-[#B42318] bg-[#FFF8F6]' : 'border-[#CBD5E1] hover:border-[#94A3B8]';
+    hasErr ? 'border-danger bg-warning' : 'border-line hover:border-strong';
 
   const layoutIssue = metaIssue('layout');
   const nameplateIssue = metaIssue('nameplate');
@@ -190,86 +193,35 @@ export function EditorPanel({
   const takeawayIssue = metaIssue('takeaway');
   const questionIssue = metaIssue('question');
 
-  const corePresets = PRESET_LIST.filter((p) => p.group === 'core');
-  const editorialPresets = PRESET_LIST.filter((p) => p.group === 'editorial');
   const hasComparisonBlock = state.blocks.some((b) => b.type === 'comparison');
   const comparisonLayout: ComparisonLayout = state.comparisonLayout ?? 'side-by-side';
 
-  const renderPresetButton = (preset: (typeof PRESET_LIST)[number]) => {
-    const active = preset.id === activePresetId;
-    return (
-      <button
-        key={preset.id}
-        type="button"
-        onClick={() => onSelectPreset(preset.id)}
-        aria-pressed={active}
-        className={`text-left px-3 py-2 rounded-md border transition-colors duration-100 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C] ${
-          active
-            ? 'bg-[#19232C] border-[#19232C] text-white'
-            : 'bg-white border-[#CBD5E1] text-[#19232C] hover:border-[#19232C]'
-        }`}
-      >
-        <span className="block text-xs font-bold leading-snug">{preset.label}</span>
-        <span
-          className={`block text-[11px] leading-snug mt-0.5 ${
-            active ? 'text-white/75' : 'text-[#526273]'
-          }`}
-        >
-          {preset.description}
-        </span>
-      </button>
-    );
+  const missingHeadlineFont = state.headlineFont?.startsWith('custom:') && state.headlineFont !== resolvedHeadlineFont.id;
+  const missingBodyFont = state.bodyFont?.startsWith('custom:') && state.bodyFont !== resolvedBodyFont.id;
+  const [expanded, setExpanded] = useState<string | null>(state.blocks[0]?.id ?? null);
+  const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const reveal = (id: string) => {
+    setExpanded(id);
+    requestAnimationFrame(() => {
+      const heading = document.getElementById('toggle-' + id);
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: 'start' });
+    });
   };
 
   return (
-    <div className="space-y-6">
-      {/* Grouped Layout Presets */}
-      <section aria-labelledby="section-presets" className="space-y-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 id="section-presets" className="text-sm font-bold tracking-tight text-[#19232C]">
-            Layout presets
-          </h2>
-          <span className="font-mono text-[11px] text-[#526273]">
-            Per preset
-          </span>
-        </div>
-
-        <div className="space-y-2.5">
-          <div>
-            <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#64748B] mb-1.5">
-              Core
-            </p>
-            <div role="group" aria-label="Core layout presets" className="grid grid-cols-2 gap-2">
-              {corePresets.map(renderPresetButton)}
-            </div>
-          </div>
-
-          <div>
-            <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#64748B] mb-1.5">
-              Editorial templates
-            </p>
-            <div
-              role="group"
-              aria-label="Editorial template presets"
-              className="grid grid-cols-2 gap-2"
-            >
-              {editorialPresets.map(renderPresetButton)}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <hr className="border-[#E2E8F0]" />
-
+    <>
+      <div hidden={page !== 'Details'} className="space-y-6">
       {/* Nameplate & Category */}
       <section aria-labelledby="section-identity" className="space-y-3">
-        <h2 id="section-identity" className="text-sm font-bold tracking-tight text-[#19232C]">
+        <h2 id="section-identity" className="text-sm font-bold tracking-tight text-ink">
           Masthead
         </h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
-            <label htmlFor="field-name" className="block text-xs font-semibold text-[#334155] mb-1">
+            <label htmlFor="field-name" className="block text-xs font-semibold text-secondary mb-1">
               Name
             </label>
             <input
@@ -283,7 +235,7 @@ export function EditorPanel({
           </div>
 
           <div>
-            <label htmlFor="field-handle" className="block text-xs font-semibold text-[#334155] mb-1">
+            <label htmlFor="field-handle" className="block text-xs font-semibold text-secondary mb-1">
               X handle
             </label>
             <input
@@ -298,15 +250,15 @@ export function EditorPanel({
         </div>
 
         {nameplateIssue && (
-          <p className="flex items-center gap-1.5 text-xs font-medium text-[#B42318]">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-danger">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{nameplateIssue.message}</span>
           </p>
         )}
 
         <div>
-          <label htmlFor="field-category" className="block text-xs font-semibold text-[#334155] mb-1">
-            Category <span className="font-normal text-[#64748B]">(optional)</span>
+          <label htmlFor="field-category" className="block text-xs font-semibold text-secondary mb-1">
+            Category <span className="font-normal text-muted">(optional)</span>
           </label>
           <input
             id="field-category"
@@ -317,7 +269,7 @@ export function EditorPanel({
             className={`${inputBase} h-9 ${borderClass(Boolean(categoryIssue))}`}
           />
           {categoryIssue && (
-            <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#B42318]">
+            <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-danger">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{categoryIssue.message}</span>
             </p>
@@ -325,15 +277,84 @@ export function EditorPanel({
         </div>
       </section>
 
-      <hr className="border-[#E2E8F0]" />
+      {/* Optional Footer Notes */}
+      <section aria-labelledby="section-footer-notes" className="space-y-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 id="section-footer-notes" className="text-sm font-bold tracking-tight text-ink">
+            Footer notes
+          </h2>
+          <span className="text-[11px] text-muted">Leave blank to hide</span>
+        </div>
 
+        <div>
+          <label htmlFor="field-takeaway" className="block text-xs font-semibold text-secondary mb-1">
+            Takeaway <span className="font-normal text-muted">(optional)</span>
+          </label>
+          <textarea
+            id="field-takeaway"
+            rows={2}
+            value={state.takeaway ?? ''}
+            onChange={(e) => onMetaChange({ takeaway: e.target.value })}
+            placeholder="One crisp takeaway line"
+            className={`${inputBase} resize-y text-xs leading-relaxed ${borderClass(Boolean(takeawayIssue))}`}
+          />
+          {takeawayIssue && (
+            <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-danger">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{takeawayIssue.message}</span>
+            </p>
+          )}
+        </div>
+
+        <div>
+          <label htmlFor="field-question" className="block text-xs font-semibold text-secondary mb-1">
+            Question prompt <span className="font-normal text-muted">(optional)</span>
+          </label>
+          <input
+            id="field-question"
+            type="text"
+            value={state.question ?? ''}
+            onChange={(e) => onMetaChange({ question: e.target.value })}
+            placeholder="Invite replies without adding blank space"
+            className={`${inputBase} h-9 text-xs ${borderClass(Boolean(questionIssue))}`}
+          />
+          {questionIssue && (
+            <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-danger">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{questionIssue.message}</span>
+            </p>
+          )}
+        </div>
+
+        <div>
+          <label htmlFor="field-source" className="block text-xs font-semibold text-secondary mb-1">
+            Source <span className="font-normal text-muted">(optional)</span>
+          </label>
+          <input
+            id="field-source"
+            type="text"
+            value={state.source}
+            onChange={(e) => onMetaChange({ source: e.target.value })}
+            placeholder="Docs or benchmark reference"
+            className={`${inputBase} h-9 text-xs ${borderClass(Boolean(sourceIssue))}`}
+          />
+          {sourceIssue && (
+            <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-danger">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{sourceIssue.message}</span>
+            </p>
+          )}
+        </div>
+      </section>
+      </div>
+      <div hidden={page !== 'Design'}>
       {/* Typography (per preset) */}
       <section aria-labelledby="section-typography" className="space-y-3">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 id="section-typography" className="text-sm font-bold tracking-tight text-[#19232C]">
+          <h2 id="section-typography" className="text-sm font-bold tracking-tight text-ink">
             Typography
           </h2>
-          <span className="font-mono text-[11px] text-[#526273]">
+          <span className="font-mono text-[11px] text-muted">
             Per preset
           </span>
         </div>
@@ -342,14 +363,14 @@ export function EditorPanel({
           <div className="min-w-0">
             <label
               htmlFor="field-headline-font"
-              className="block text-xs font-semibold text-[#334155] mb-1"
+              className="block text-xs font-semibold text-secondary mb-1"
             >
               Headline font
             </label>
             <select
               id="field-headline-font"
-              value={resolvedHeadlineFont.id}
-              title={resolvedHeadlineFont.label}
+              value={missingHeadlineFont ? 'missing' : resolvedHeadlineFont.id}
+              data-tip={missingHeadlineFont ? 'Missing font' : resolvedHeadlineFont.label}
               onChange={(e) => {
                 const value = e.target.value as HeadlineFontId;
                 onMetaChange({
@@ -359,6 +380,7 @@ export function EditorPanel({
               style={{ fontFamily: resolvedHeadlineFont.stack }}
               className={`${inputBase} h-9 w-full min-w-0 max-w-full truncate px-2.5 font-semibold ${borderClass(false)}`}
             >
+              {missingHeadlineFont && <option value="missing" disabled>Missing font</option>}
               <optgroup label="Built-in fonts">
                 {HEADLINE_FONT_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -385,14 +407,14 @@ export function EditorPanel({
           <div className="min-w-0">
             <label
               htmlFor="field-body-font"
-              className="block text-xs font-semibold text-[#334155] mb-1"
+              className="block text-xs font-semibold text-secondary mb-1"
             >
               Body font
             </label>
             <select
               id="field-body-font"
-              value={resolvedBodyFont.id}
-              title={resolvedBodyFont.label}
+              value={missingBodyFont ? 'missing' : resolvedBodyFont.id}
+              data-tip={missingBodyFont ? 'Missing font' : resolvedBodyFont.label}
               onChange={(e) => {
                 const value = e.target.value as BodyFontId;
                 onMetaChange({
@@ -402,6 +424,7 @@ export function EditorPanel({
               style={{ fontFamily: resolvedBodyFont.stack }}
               className={`${inputBase} h-9 w-full min-w-0 max-w-full truncate px-2.5 ${borderClass(false)}`}
             >
+              {missingBodyFont && <option value="missing" disabled>Missing font</option>}
               <optgroup label="Built-in fonts">
                 {BODY_FONT_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -439,19 +462,19 @@ export function EditorPanel({
             type="button"
             onClick={() => fontInputRef.current?.click()}
             disabled={fontUploading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#CBD5E1] bg-white text-xs font-semibold text-[#19232C] hover:border-[#19232C] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-line bg-panel text-xs font-semibold text-ink hover:border-focus disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{fontUploading ? 'Loading font…' : 'Upload Custom Font'}</span>
           </button>
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#64748B]">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-muted">
             TTF · OTF · WOFF2
           </span>
           {(resolvedHeadlineFont.isCustom || resolvedBodyFont.isCustom) && (
             <button
               type="button"
               onClick={() => onMetaChange({ headlineFont: undefined, bodyFont: undefined })}
-              className="ml-auto text-[11px] font-semibold text-[#526273] hover:text-[#19232C] underline underline-offset-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C] rounded"
+              className="ml-auto text-[11px] font-semibold text-muted hover:text-ink underline underline-offset-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
             >
               Use default fonts
             </button>
@@ -461,7 +484,7 @@ export function EditorPanel({
         {fontUploadError && (
           <p
             role="alert"
-            className="flex items-start gap-1.5 rounded-md border border-[#E6B8B3] bg-[#FFF4F2] px-2.5 py-2 text-xs font-medium text-[#8A1C13]"
+            className="flex items-start gap-1.5 rounded-md border border-warning-line bg-warning px-2.5 py-2 text-xs font-medium text-danger"
           >
             <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
             <span>{fontUploadError}</span>
@@ -477,17 +500,17 @@ export function EditorPanel({
               return (
                 <li
                   key={font.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1.5"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-subtle px-2.5 py-1.5"
                 >
                   <div className="min-w-0 flex-1 flex items-center gap-1.5">
                     <span
-                      title={font.label}
-                      className="min-w-0 text-xs font-semibold text-[#19232C] truncate"
+                      data-tip={font.label}
+                      className="min-w-0 text-xs font-semibold text-ink truncate"
                       style={{ fontFamily: `"${font.familyName}", "Liberation Sans", sans-serif` }}
                     >
                       {font.label}
                     </span>
-                    <span className="shrink-0 font-mono text-[10px] uppercase text-[#526273]">
+                    <span className="shrink-0 font-mono text-[10px] uppercase text-muted">
                       {font.format}
                     </span>
                   </div>
@@ -499,10 +522,10 @@ export function EditorPanel({
                       }
                       aria-pressed={usedHeadline}
                       aria-label={`Use ${font.label} for headline`}
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C] ${
+                      className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                         usedHeadline
-                          ? 'bg-[#19232C] text-white'
-                          : 'bg-white border border-[#CBD5E1] text-[#334155] hover:border-[#19232C]'
+                          ? 'bg-action text-white'
+                          : 'bg-panel border border-line text-secondary hover:border-focus'
                       }`}
                     >
                       Headline
@@ -514,10 +537,10 @@ export function EditorPanel({
                       }
                       aria-pressed={usedBody}
                       aria-label={`Use ${font.label} for body`}
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C] ${
+                      className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                         usedBody
-                          ? 'bg-[#19232C] text-white'
-                          : 'bg-white border border-[#CBD5E1] text-[#334155] hover:border-[#19232C]'
+                          ? 'bg-action text-white'
+                          : 'bg-panel border border-line text-secondary hover:border-focus'
                       }`}
                     >
                       Body
@@ -526,8 +549,8 @@ export function EditorPanel({
                       type="button"
                       onClick={() => onRemoveCustomFont(font.id)}
                       aria-label={`Remove ${font.label}`}
-                      title={`Remove ${font.label}`}
-                      className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:bg-[#FFF0EE] hover:text-[#B42318] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                      data-tip={`Remove ${font.label}`}
+                      className="w-6 h-6 rounded flex items-center justify-center text-muted hover:bg-warning hover:text-danger cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                     >
                       <Trash2 className="w-3 h-3" aria-hidden="true" />
                     </button>
@@ -538,33 +561,44 @@ export function EditorPanel({
           </ul>
         )}
 
-        <p className="text-[11px] text-[#526273]">
+        <p className="text-[11px] text-muted">
           Code, diff rows, and short metadata labels stay monospace. Uploaded fonts stay in this browser. SVG files include the fonts used in the post.
         </p>
       </section>
 
-      <hr className="border-[#E2E8F0]" />
 
-      {/* Composable Content Blocks */}
-      <section aria-labelledby="section-blocks" className="space-y-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <h2 id="section-blocks" className="text-sm font-bold tracking-tight text-[#19232C]">
-            Blocks
-          </h2>
-          <span className="font-mono text-[11px] tabular-nums text-[#526273]">
-            {state.blocks.length} {state.blocks.length === 1 ? 'block' : 'blocks'}
-          </span>
+      </div>
+      <section hidden={page !== 'Blocks'} aria-labelledby="section-blocks" className="blocks">
+        <div className="blocks-title">
+          <h2 id="section-blocks">Content <span>{state.blocks.length}</span></h2>
+          <button className="add-block" ref={addButton} aria-haspopup="dialog" onClick={() => setAdding(true)}>
+            <Plus size={16} /> Add block
+          </button>
         </div>
-
+        {adding && (
+          <Modal title="Add block" close={() => setAdding(false)}>
+            <div className="choice-grid">
+              {ADD_BLOCK_OPTIONS.map(({ type, label }) => {
+                const Icon = blockIcons[type];
+                return (
+                  <button key={type} onClick={() => {
+                    setAdding(false);
+                    reveal(onAddBlock(type));
+                  }}><Icon size={18} /> {label}</button>
+                );
+              })}
+            </div>
+          </Modal>
+        )}
         {layoutIssue && (
-          <p role="status" className="sticky top-0 z-10 rounded-md bg-[#FFF4F2] px-3 py-2 text-xs font-semibold text-[#8A1C13] lg:hidden">
+          <p role="status" className="sticky top-0 z-10 rounded-md bg-warning px-3 py-2 text-xs font-semibold text-danger lg:hidden">
             {layoutIssue.message}
           </p>
         )}
 
         {hasComparisonBlock && (
-          <div className="flex items-center justify-between gap-2 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2">
-            <span className="text-[11px] font-semibold text-[#334155]">
+          <div className="flex items-center justify-between gap-2 rounded-md border border-line bg-subtle px-3 py-2">
+            <span className="text-[11px] font-semibold text-secondary">
               Comparison layout
             </span>
             <div className="flex items-center gap-1" role="group" aria-label="Comparison layout">
@@ -576,10 +610,10 @@ export function EditorPanel({
                     type="button"
                     onClick={() => onMetaChange({ comparisonLayout: mode })}
                     aria-pressed={active}
-                    className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C] ${
+                    className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                       active
-                        ? 'bg-[#19232C] text-white'
-                        : 'bg-white border border-[#CBD5E1] text-[#334155] hover:border-[#19232C]'
+                        ? 'bg-action text-white'
+                        : 'bg-panel border border-line text-secondary hover:border-focus'
                     }`}
                   >
                     {mode === 'side-by-side' ? 'Side-by-side' : 'Stacked'}
@@ -591,8 +625,8 @@ export function EditorPanel({
         )}
 
         {state.blocks.length === 0 ? (
-          <p className="rounded-md border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-4 py-5 text-center text-xs text-[#526273]">
-            No blocks yet. Add any block below to compose this post.
+          <p className="rounded-md border border-dashed border-line bg-subtle px-4 py-5 text-center text-xs text-muted">
+            Choose Add block to start composing this post.
           </p>
         ) : (
           <div className="space-y-3">
@@ -602,6 +636,8 @@ export function EditorPanel({
               const isFirst = index === 0;
               const isLast = index === state.blocks.length - 1;
               const label = BLOCK_TYPE_LABEL[block.type];
+              const Icon = blockIcons[block.type];
+              const open = expanded === block.id;
 
               const headlinePhrase =
                 block.type === 'headline' ? block.highlight?.trim() ?? '' : '';
@@ -614,56 +650,51 @@ export function EditorPanel({
                   : true;
 
               return (
-                <article
-                  key={block.id}
-                  aria-label={`${label} block ${index + 1}`}
-                  className={`rounded-md border bg-white p-3.5 space-y-2.5 ${
-                    hasIssue ? 'border-[#D9776D]' : 'border-[#CBD5E1]'
-                  }`}
-                >
-                  {/* Block header with reorder / remove controls */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#526273]">
-                      {index + 1}. {label}
-                    </span>
-
-                    <div className="flex items-center gap-1">
+                <article key={block.id} aria-label={label + ' block ' + (index + 1)} data-open={open} data-error={hasIssue}>
+                  <div className="block-heading">
+                    <button id={'toggle-' + block.id} aria-expanded={open} onClick={() => setExpanded(open ? null : block.id)}>
+                      <Icon size={18} /><span>{label}</span>
+                      {hasIssue && <AlertTriangle className="text-danger" size={16} aria-label="Layout issue" />}
+                      <ChevronDown size={16} />
+                    </button>
+                  </div>
+                  <div hidden={!open} className="block-fields space-y-3">
+                    <div className="block-actions">
                       <button
                         type="button"
-                        onClick={() => onMoveBlock(index, -1)}
+                        onClick={() => { onMoveBlock(index, -1); reveal(block.id); }}
                         disabled={isFirst}
                         aria-label={`Move ${label} block ${index + 1} up`}
-                        title="Move up"
-                        className="w-7 h-7 rounded flex items-center justify-center text-[#475569] hover:bg-[#F1F5F9] hover:text-[#19232C] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                        data-tip="Move up"
+                        className="w-7 h-7 rounded flex items-center justify-center text-secondary hover:bg-raised hover:text-ink disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => onMoveBlock(index, 1)}
+                        onClick={() => { onMoveBlock(index, 1); reveal(block.id); }}
                         disabled={isLast}
                         aria-label={`Move ${label} block ${index + 1} down`}
-                        title="Move down"
-                        className="w-7 h-7 rounded flex items-center justify-center text-[#475569] hover:bg-[#F1F5F9] hover:text-[#19232C] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                        data-tip="Move down"
+                        className="w-7 h-7 rounded flex items-center justify-center text-secondary hover:bg-raised hover:text-ink disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => onRemoveBlock(block.id)}
+                        onClick={() => {
+                          onRemoveBlock(block.id);
+                          const neighbor = state.blocks[index + 1] ?? state.blocks[index - 1];
+                          if (neighbor) reveal(neighbor.id);
+                          else addButton.current?.focus();
+                        }}
                         aria-label={`Remove ${label} block ${index + 1}`}
-                        title="Remove block"
-                        className="w-7 h-7 rounded flex items-center justify-center text-[#64748B] hover:bg-[#FFF0EE] hover:text-[#B42318] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                        data-tip="Remove block"
+                        className="w-7 h-7 rounded flex items-center justify-center text-muted hover:bg-warning hover:text-danger cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
-                  </div>
-
-                  <BlockLayoutControls
-                    block={block}
-                    update={(updater) => onUpdateBlock(block.id, updater)}
-                  />
 
                   {/* HEADLINE */}
                   {block.type === 'headline' && (
@@ -674,7 +705,7 @@ export function EditorPanel({
                         </label>
                         <textarea
                           id={`block-${block.id}-text`}
-                          rows={2}
+                          rows={3}
                           value={block.text}
                           onChange={(e) =>
                             onUpdateBlock(block.id, (prev) =>
@@ -690,7 +721,7 @@ export function EditorPanel({
                         <div className="flex items-center justify-between gap-2 mb-1">
                           <label
                             htmlFor={`block-${block.id}-highlight`}
-                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#334155]"
+                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-secondary"
                           >
                             <span
                               className="w-2.5 h-2.5 rounded-[2px] border border-black/15 shrink-0"
@@ -699,7 +730,7 @@ export function EditorPanel({
                             />
                             <span>
                               Highlight phrase{' '}
-                              <span className="font-normal text-[#64748B]">(optional)</span>
+                              <span className="font-normal text-muted">(optional)</span>
                             </span>
                           </label>
                           {headlinePhrase && (
@@ -710,7 +741,7 @@ export function EditorPanel({
                                   prev.type === 'headline' ? { ...prev, highlight: '' } : prev,
                                 )
                               }
-                              className="text-[11px] font-semibold text-[#526273] hover:text-[#19232C] cursor-pointer"
+                              className="text-[11px] font-semibold text-muted hover:text-ink cursor-pointer"
                             >
                               Clear
                             </button>
@@ -731,7 +762,7 @@ export function EditorPanel({
                           className={`${inputBase} h-9 text-xs ${borderClass(false)}`}
                         />
                         {headlinePhrase && !phraseFound && (
-                          <p className="mt-1 text-[11px] text-[#B45309]">
+                          <p className="mt-1 text-[11px] text-amber">
                             Phrase not found in headline above.
                           </p>
                         )}
@@ -799,7 +830,7 @@ export function EditorPanel({
                                 })
                               }
                               aria-label={`Remove tag ${tIdx + 1}`}
-                              className="w-9 h-9 shrink-0 rounded-md border border-[#CBD5E1] flex items-center justify-center text-[#64748B] hover:border-[#B42318] hover:text-[#B42318] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                              className="w-9 h-9 shrink-0 rounded-md border border-line flex items-center justify-center text-muted hover:border-danger hover:text-danger cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                             >
                               <X className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
@@ -815,7 +846,7 @@ export function EditorPanel({
                               : prev,
                           )
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-[#19232C] bg-[#F1F5F9] hover:bg-[#E2E8F0] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-ink bg-raised hover:bg-hover cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Add tag</span>
@@ -830,9 +861,9 @@ export function EditorPanel({
                         <div>
                           <label
                             htmlFor={`block-${block.id}-label`}
-                            className="block text-[11px] font-semibold text-[#334155] mb-1"
+                            className="block text-[11px] font-semibold text-secondary mb-1"
                           >
-                            Card label <span className="font-normal text-[#64748B]">(optional)</span>
+                            Card label <span className="font-normal text-muted">(optional)</span>
                           </label>
                           <input
                             id={`block-${block.id}-label`}
@@ -851,7 +882,7 @@ export function EditorPanel({
                         </div>
 
                         <div>
-                          <span className="block text-[11px] font-semibold text-[#334155] mb-1">
+                          <span className="block text-[11px] font-semibold text-secondary mb-1">
                             Card style
                           </span>
                           <div className="grid grid-cols-3 gap-1" role="group" aria-label="Card style">
@@ -870,10 +901,10 @@ export function EditorPanel({
                                     )
                                   }
                                   aria-pressed={active}
-                                  className={`h-9 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C] ${
+                                  className={`h-9 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                                     active
-                                      ? 'bg-[#19232C] border-[#19232C] text-white'
-                                      : 'bg-white border-[#CBD5E1] text-[#334155] hover:border-[#19232C]'
+                                      ? 'bg-action border-focus text-white'
+                                      : 'bg-panel border-line text-secondary hover:border-focus'
                                   }`}
                                 >
                                   {opt.label}
@@ -887,7 +918,7 @@ export function EditorPanel({
                       <div>
                         <label
                           htmlFor={`block-${block.id}-title`}
-                          className="block text-[11px] font-semibold text-[#334155] mb-1"
+                          className="block text-[11px] font-semibold text-secondary mb-1"
                         >
                           Card title
                         </label>
@@ -910,9 +941,9 @@ export function EditorPanel({
                       <div>
                         <label
                           htmlFor={`block-${block.id}-body`}
-                          className="block text-[11px] font-semibold text-[#334155] mb-1"
+                          className="block text-[11px] font-semibold text-secondary mb-1"
                         >
-                          Notes <span className="font-normal text-[#64748B]">(one point per line)</span>
+                          Notes <span className="font-normal text-muted">(one point per line)</span>
                         </label>
                         <textarea
                           id={`block-${block.id}-body`}
@@ -939,9 +970,9 @@ export function EditorPanel({
                         <div>
                           <label
                             htmlFor={`block-${block.id}-table-title`}
-                            className="block text-[11px] font-semibold text-[#334155] mb-1"
+                            className="block text-[11px] font-semibold text-secondary mb-1"
                           >
-                            Table title <span className="font-normal text-[#64748B]">(optional)</span>
+                            Table title <span className="font-normal text-muted">(optional)</span>
                           </label>
                           <input
                             id={`block-${block.id}-table-title`}
@@ -960,7 +991,7 @@ export function EditorPanel({
                         <div>
                           <label
                             htmlFor={`block-${block.id}-width-preset`}
-                            className="block text-[11px] font-semibold text-[#334155] mb-1"
+                            className="block text-[11px] font-semibold text-secondary mb-1"
                           >
                             Column widths
                           </label>
@@ -1002,7 +1033,7 @@ export function EditorPanel({
                         <div>
                           <label
                             htmlFor={`block-${block.id}-highlight-row`}
-                            className="block text-[11px] font-semibold text-[#334155] mb-1"
+                            className="block text-[11px] font-semibold text-secondary mb-1"
                           >
                             Featured row
                           </label>
@@ -1037,9 +1068,9 @@ export function EditorPanel({
                         <div>
                           <label
                             htmlFor={`block-${block.id}-highlight-cell`}
-                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#334155] mb-1"
+                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-secondary mb-1"
                           >
-                            <Highlighter className="w-3 h-3 text-[#64748B]" aria-hidden="true" />
+                            <Highlighter className="w-3 h-3 text-muted" aria-hidden="true" />
                             <span>Featured cell</span>
                           </label>
                           <select
@@ -1090,7 +1121,7 @@ export function EditorPanel({
                               };
                             })
                           }
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold bg-[#F1F5F9] text-[#19232C] hover:bg-[#E2E8F0] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold bg-raised text-ink hover:bg-hover cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                         >
                           <Plus className="w-3 h-3" aria-hidden="true" />
                           <span>Add row</span>
@@ -1120,7 +1151,7 @@ export function EditorPanel({
                               };
                             })
                           }
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold bg-[#F1F5F9] text-[#475569] hover:bg-[#E2E8F0] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold bg-raised text-secondary hover:bg-hover disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                         >
                           <Minus className="w-3 h-3" aria-hidden="true" />
                           <span>Remove row</span>
@@ -1141,7 +1172,7 @@ export function EditorPanel({
                               };
                             })
                           }
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold bg-[#F1F5F9] text-[#19232C] hover:bg-[#E2E8F0] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold bg-raised text-ink hover:bg-hover cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                         >
                           <Plus className="w-3 h-3" aria-hidden="true" />
                           <span>Add column</span>
@@ -1172,7 +1203,7 @@ export function EditorPanel({
                               };
                             })
                           }
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold bg-[#F1F5F9] text-[#475569] hover:bg-[#E2E8F0] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold bg-raised text-secondary hover:bg-hover disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                         >
                           <Minus className="w-3 h-3" aria-hidden="true" />
                           <span>Remove column</span>
@@ -1180,16 +1211,16 @@ export function EditorPanel({
                       </div>
 
                       {/* Editable table grid */}
-                      <div className="overflow-x-auto rounded-md border border-[#CBD5E1]">
+                      <div className="table-fields rounded-md border border-line">
                         <table className="w-full border-collapse text-xs">
-                          <thead className="bg-[#F1F5F9]">
+                          <thead className="bg-raised">
                             <tr>
                               {block.headers.map((header, cIdx) => {
                                 const isNumeric = (block.numericCols ?? []).includes(cIdx);
                                 return (
                                   <th
                                     key={cIdx}
-                                    className="p-1 border-b border-r last:border-r-0 border-[#CBD5E1] min-w-[82px]"
+                                    className="p-1 border-b border-r last:border-r-0 border-line min-w-[82px]"
                                   >
                                     <div className="flex items-center gap-1">
                                       <label
@@ -1211,11 +1242,11 @@ export function EditorPanel({
                                           })
                                         }
                                         placeholder={`Col ${cIdx + 1}`}
-                                        className="w-full min-w-0 px-1.5 py-1 rounded bg-white border border-transparent focus:border-[#19232C] focus:outline-none text-xs font-bold text-[#19232C]"
+                                        className="w-full min-w-0 px-1.5 py-1 rounded bg-panel border border-transparent focus:border-focus focus:outline-none text-xs font-bold text-ink"
                                       />
                                       <button
                                         type="button"
-                                        title={
+                                        data-tip={
                                           isNumeric
                                             ? 'Numeric right-aligned (click to left-align)'
                                             : 'Click to right-align numeric values'
@@ -1234,8 +1265,8 @@ export function EditorPanel({
                                         }
                                         className={`w-6 h-6 shrink-0 rounded font-mono text-[10px] font-bold transition-colors cursor-pointer ${
                                           isNumeric
-                                            ? 'bg-[#19232C] text-white'
-                                            : 'text-[#64748B] hover:bg-white hover:text-[#19232C]'
+                                            ? 'bg-action text-white'
+                                            : 'text-muted hover:bg-panel hover:text-ink'
                                         }`}
                                       >
                                         #
@@ -1252,7 +1283,7 @@ export function EditorPanel({
                               return (
                                 <tr
                                   key={rIdx}
-                                  className="border-b last:border-b-0 border-[#E2E8F0]"
+                                  className="border-b last:border-b-0 border-divider"
                                   style={
                                     isRowHl
                                       ? { backgroundColor: `${accentHex}26` }
@@ -1269,7 +1300,7 @@ export function EditorPanel({
                                     return (
                                       <td
                                         key={cIdx}
-                                        className="p-1 border-r last:border-r-0 border-[#E2E8F0] min-w-[82px]"
+                                        className="p-1 border-r last:border-r-0 border-divider min-w-[82px]"
                                         style={
                                           isCellHl
                                             ? { backgroundColor: `${accentHex}55` }
@@ -1280,7 +1311,7 @@ export function EditorPanel({
                                           htmlFor={`tbl-${block.id}-r-${rIdx}-c-${cIdx}`}
                                           className="sr-only"
                                         >
-                                          Row {rIdx + 1} column {cIdx + 1}
+                                          Row {rIdx + 1} · {block.headers[cIdx] || "Column " + (cIdx + 1)}
                                         </label>
                                         <input
                                           id={`tbl-${block.id}-r-${rIdx}-c-${cIdx}`}
@@ -1298,7 +1329,7 @@ export function EditorPanel({
                                               return { ...prev, rows: nextRows };
                                             })
                                           }
-                                          className={`w-full px-1.5 py-1 rounded bg-white/90 border border-transparent focus:border-[#19232C] focus:outline-none text-xs text-[#19232C] ${
+                                          className={`w-full px-1.5 py-1 rounded bg-panel/90 border border-transparent focus:border-focus focus:outline-none text-xs text-ink ${
                                             isCellHl || isRowHl ? 'font-bold' : ''
                                           } ${isNumeric ? 'text-right font-mono' : ''}`}
                                         />
@@ -1311,8 +1342,8 @@ export function EditorPanel({
                           </tbody>
                         </table>
                       </div>
-                      <p className="text-[11px] text-[#64748B]">
-                        Click <span className="font-mono font-bold text-[#334155]">#</span> on a column header to right-align numeric values.
+                      <p className="text-[11px] text-muted">
+                        Click <span className="font-mono font-bold text-secondary">#</span> on a column header to right-align numeric values.
                       </p>
                     </div>
                   )}
@@ -1324,7 +1355,7 @@ export function EditorPanel({
                         <div>
                           <label
                             htmlFor={`block-${block.id}-value`}
-                            className="block text-[11px] font-semibold text-[#334155] mb-1"
+                            className="block text-[11px] font-semibold text-secondary mb-1"
                           >
                             Hero value
                           </label>
@@ -1345,9 +1376,9 @@ export function EditorPanel({
                         <div>
                           <label
                             htmlFor={`block-${block.id}-unit`}
-                            className="block text-[11px] font-semibold text-[#334155] mb-1"
+                            className="block text-[11px] font-semibold text-secondary mb-1"
                           >
-                            Label / unit <span className="font-normal text-[#64748B]">(optional)</span>
+                            Label / unit <span className="font-normal text-muted">(optional)</span>
                           </label>
                           <input
                             id={`block-${block.id}-unit`}
@@ -1365,7 +1396,7 @@ export function EditorPanel({
                       </div>
 
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-[#334155]">Panel tone</span>
+                        <span className="text-[11px] font-semibold text-secondary">Panel tone</span>
                         <div className="flex items-center gap-1" role="group" aria-label="Hero panel tone">
                           {(['accent', 'neutral'] as const).map((tone) => {
                             const active = (block.tone ?? 'accent') === tone;
@@ -1381,8 +1412,8 @@ export function EditorPanel({
                                 aria-pressed={active}
                                 className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
                                   active
-                                    ? 'bg-[#19232C] text-white'
-                                    : 'bg-white border border-[#CBD5E1] text-[#334155] hover:border-[#19232C]'
+                                    ? 'bg-action text-white'
+                                    : 'bg-panel border border-line text-secondary hover:border-focus'
                                 }`}
                               >
                                 {tone === 'accent' ? 'Accent' : 'Neutral'}
@@ -1395,9 +1426,9 @@ export function EditorPanel({
                       <div>
                         <label
                           htmlFor={`block-${block.id}-context`}
-                          className="block text-[11px] font-semibold text-[#334155] mb-1"
+                          className="block text-[11px] font-semibold text-secondary mb-1"
                         >
-                          Context <span className="font-normal text-[#64748B]">(optional)</span>
+                          Context <span className="font-normal text-muted">(optional)</span>
                         </label>
                         <textarea
                           id={`block-${block.id}-context`}
@@ -1422,9 +1453,9 @@ export function EditorPanel({
                         <div>
                           <label
                             htmlFor={`block-${block.id}-list-title`}
-                            className="block text-[11px] font-semibold text-[#334155] mb-1"
+                            className="block text-[11px] font-semibold text-secondary mb-1"
                           >
-                            Section title <span className="font-normal text-[#64748B]">(optional)</span>
+                            Section title <span className="font-normal text-muted">(optional)</span>
                           </label>
                           <input
                             id={`block-${block.id}-list-title`}
@@ -1443,7 +1474,7 @@ export function EditorPanel({
                         <div>
                           <label
                             htmlFor={`block-${block.id}-list-style`}
-                            className="block text-[11px] font-semibold text-[#334155] mb-1"
+                            className="block text-[11px] font-semibold text-secondary mb-1"
                           >
                             Row style
                           </label>
@@ -1472,7 +1503,7 @@ export function EditorPanel({
                         {block.items.map((item, rIdx) => (
                           <div
                             key={rIdx}
-                            className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 space-y-2"
+                            className="rounded-md border border-divider bg-subtle p-2.5 space-y-2"
                           >
                             <div className="flex items-center justify-between gap-1.5">
                               <div className="flex items-center gap-1.5 min-w-0">
@@ -1489,13 +1520,14 @@ export function EditorPanel({
                                       })
                                     }
                                     aria-label={`Toggle check for row ${rIdx + 1}`}
-                                    title={item.checked ? 'Checked' : 'Unchecked'}
-                                    className="text-[#334155] hover:text-[#19232C] cursor-pointer shrink-0"
+                                    aria-pressed={Boolean(item.checked)}
+                                    data-tip={item.checked ? 'Checked' : 'Unchecked'}
+                                    className="grid place-items-center w-6 min-h-6 text-secondary hover:text-ink cursor-pointer shrink-0"
                                   >
                                     {item.checked ? (
                                       <CheckSquare className="w-4 h-4" aria-hidden="true" />
                                     ) : (
-                                      <Square className="w-4 h-4 text-[#94A3B8]" aria-hidden="true" />
+                                      <Square className="w-4 h-4 text-strong" aria-hidden="true" />
                                     )}
                                   </button>
                                 )}
@@ -1519,7 +1551,7 @@ export function EditorPanel({
                                         : String(rIdx + 1).padStart(2, '0')
                                   }
                                   aria-label={`Row ${rIdx + 1} marker label`}
-                                  className="w-20 h-7 px-2 rounded border border-[#CBD5E1] bg-white font-mono text-[11px] font-bold text-[#19232C] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#19232C]"
+                                  className="w-20 h-7 px-2 rounded border border-line bg-panel font-mono text-[11px] font-bold text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-focus"
                                 />
                                 <select
                                   value={item.state}
@@ -1535,7 +1567,7 @@ export function EditorPanel({
                                       return { ...prev, items: next };
                                     })
                                   }
-                                  className="h-7 px-1.5 rounded border border-[#CBD5E1] bg-white text-[11px] font-semibold text-[#334155] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#19232C]"
+                                  className="h-7 px-1.5 rounded border border-line bg-panel text-[11px] font-semibold text-secondary focus:outline-none focus-visible:ring-1 focus-visible:ring-focus"
                                 >
                                   <option value="normal">Normal</option>
                                   <option value="emphasis">Featured</option>
@@ -1556,7 +1588,7 @@ export function EditorPanel({
                                       return { ...prev, items: next };
                                     })
                                   }
-                                  className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:bg-white hover:text-[#19232C] disabled:opacity-30 cursor-pointer"
+                                  className="w-6 h-6 rounded flex items-center justify-center text-muted hover:bg-panel hover:text-ink disabled:opacity-30 cursor-pointer"
                                 >
                                   <ArrowUp className="w-3 h-3" aria-hidden="true" />
                                 </button>
@@ -1573,7 +1605,7 @@ export function EditorPanel({
                                       return { ...prev, items: next };
                                     })
                                   }
-                                  className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:bg-white hover:text-[#19232C] disabled:opacity-30 cursor-pointer"
+                                  className="w-6 h-6 rounded flex items-center justify-center text-muted hover:bg-panel hover:text-ink disabled:opacity-30 cursor-pointer"
                                 >
                                   <ArrowDown className="w-3 h-3" aria-hidden="true" />
                                 </button>
@@ -1589,7 +1621,7 @@ export function EditorPanel({
                                       };
                                     })
                                   }
-                                  className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:bg-[#FFF0EE] hover:text-[#B42318] cursor-pointer"
+                                  className="w-6 h-6 rounded flex items-center justify-center text-muted hover:bg-warning hover:text-danger cursor-pointer"
                                 >
                                   <X className="w-3 h-3" aria-hidden="true" />
                                 </button>
@@ -1610,7 +1642,7 @@ export function EditorPanel({
                                 })
                               }
                               placeholder="Row headline or step"
-                              className={`${inputBase} h-8 text-xs font-semibold border-[#CBD5E1]`}
+                              className={`${inputBase} h-8 text-xs font-semibold border-line`}
                             />
                             <input
                               type="text"
@@ -1626,7 +1658,7 @@ export function EditorPanel({
                                 })
                               }
                               placeholder="Optional supporting line"
-                              className={`${inputBase} h-8 text-xs border-[#CBD5E1]`}
+                              className={`${inputBase} h-8 text-xs border-line`}
                             />
                           </div>
                         ))}
@@ -1647,7 +1679,7 @@ export function EditorPanel({
                               : prev,
                           )
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-[#19232C] bg-[#F1F5F9] hover:bg-[#E2E8F0] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-ink bg-raised hover:bg-hover cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Add row</span>
@@ -1661,9 +1693,9 @@ export function EditorPanel({
                       <div>
                         <label
                           htmlFor={`block-${block.id}-code-title`}
-                          className="block text-[11px] font-semibold text-[#334155] mb-1"
+                          className="block text-[11px] font-semibold text-secondary mb-1"
                         >
-                          Panel header <span className="font-normal text-[#64748B]">(optional)</span>
+                          Panel header <span className="font-normal text-muted">(optional)</span>
                         </label>
                         <input
                           id={`block-${block.id}-code-title`}
@@ -1683,7 +1715,7 @@ export function EditorPanel({
                         <div>
                           <label
                             htmlFor={`block-${block.id}-lbl-neutral`}
-                            className="block text-[10px] font-mono font-semibold text-[#526273] mb-0.5"
+                            className="block text-[10px] font-mono font-semibold text-muted mb-0.5"
                           >
                             · Neutral label
                           </label>
@@ -1699,13 +1731,13 @@ export function EditorPanel({
                               )
                             }
                             placeholder="Context"
-                            className={`${inputBase} h-8 px-2 text-[11px] border-[#CBD5E1]`}
+                            className={`${inputBase} h-8 px-2 text-[11px] border-line`}
                           />
                         </div>
                         <div>
                           <label
                             htmlFor={`block-${block.id}-lbl-minus`}
-                            className="block text-[10px] font-mono font-semibold text-[#9F1239] mb-0.5"
+                            className="block text-[10px] font-mono font-semibold text-danger mb-0.5"
                           >
                             − Minus label
                           </label>
@@ -1721,13 +1753,13 @@ export function EditorPanel({
                               )
                             }
                             placeholder="Before"
-                            className={`${inputBase} h-8 px-2 text-[11px] border-[#CBD5E1]`}
+                            className={`${inputBase} h-8 px-2 text-[11px] border-line`}
                           />
                         </div>
                         <div>
                           <label
                             htmlFor={`block-${block.id}-lbl-plus`}
-                            className="block text-[10px] font-mono font-semibold text-[#0F766E] mb-0.5"
+                            className="block text-[10px] font-mono font-semibold text-success mb-0.5"
                           >
                             + Plus label
                           </label>
@@ -1743,7 +1775,7 @@ export function EditorPanel({
                               )
                             }
                             placeholder="After"
-                            className={`${inputBase} h-8 px-2 text-[11px] border-[#CBD5E1]`}
+                            className={`${inputBase} h-8 px-2 text-[11px] border-line`}
                           />
                         </div>
                       </div>
@@ -1751,14 +1783,14 @@ export function EditorPanel({
                       <div className="space-y-1.5">
                         {block.lines.map((ln, lIdx) => (
                           <div key={lIdx} className="flex items-center gap-1.5">
-                            <div className="flex items-center rounded border border-[#CBD5E1] overflow-hidden shrink-0">
+                            <div className="flex items-center rounded border border-line overflow-hidden shrink-0">
                               {CODE_KIND_OPTIONS.map((kOpt) => {
                                 const active = ln.kind === kOpt.value;
                                 return (
                                   <button
                                     key={kOpt.value}
                                     type="button"
-                                    title={kOpt.title}
+                                    data-tip={kOpt.title}
                                     aria-label={`Line ${lIdx + 1}: ${kOpt.title}`}
                                     aria-pressed={active}
                                     onClick={() =>
@@ -1773,11 +1805,11 @@ export function EditorPanel({
                                     className={`w-6 h-8 font-mono text-xs font-bold transition-colors cursor-pointer ${
                                       active
                                         ? kOpt.value === 'minus'
-                                          ? 'bg-[#FFE4E6] text-[#9F1239]'
+                                          ? 'bg-warning text-danger'
                                           : kOpt.value === 'plus'
-                                            ? 'bg-[#CCFBF1] text-[#0F766E]'
-                                            : 'bg-[#19232C] text-white'
-                                        : 'bg-white text-[#64748B] hover:bg-[#F1F5F9]'
+                                            ? 'bg-success-bg text-success'
+                                            : 'bg-action text-white'
+                                        : 'bg-panel text-muted hover:bg-raised'
                                     }`}
                                   >
                                     {kOpt.symbol}
@@ -1799,7 +1831,7 @@ export function EditorPanel({
                                 })
                               }
                               placeholder="Enter line"
-                              className={`${inputBase} h-8 px-2 font-mono text-[11px] border-[#CBD5E1]`}
+                              className={`${inputBase} h-8 px-2 font-mono text-[11px] border-line`}
                             />
                             <button
                               type="button"
@@ -1813,7 +1845,7 @@ export function EditorPanel({
                                   };
                                 })
                               }
-                              className="w-8 h-8 shrink-0 rounded border border-[#CBD5E1] flex items-center justify-center text-[#64748B] hover:border-[#B42318] hover:text-[#B42318] cursor-pointer"
+                              className="w-8 h-8 shrink-0 rounded border border-line flex items-center justify-center text-muted hover:border-danger hover:text-danger cursor-pointer"
                             >
                               <X className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
@@ -1830,7 +1862,7 @@ export function EditorPanel({
                               : prev,
                           )
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-[#19232C] bg-[#F1F5F9] hover:bg-[#E2E8F0] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-ink bg-raised hover:bg-hover cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Add line</span>
@@ -1839,9 +1871,9 @@ export function EditorPanel({
                       <div>
                         <label
                           htmlFor={`block-${block.id}-conclusion`}
-                          className="block text-[11px] font-semibold text-[#334155] mb-1"
+                          className="block text-[11px] font-semibold text-secondary mb-1"
                         >
-                          Short conclusion <span className="font-normal text-[#64748B]">(optional)</span>
+                          Short conclusion <span className="font-normal text-muted">(optional)</span>
                         </label>
                         <textarea
                           id={`block-${block.id}-conclusion`}
@@ -1855,7 +1887,7 @@ export function EditorPanel({
                             )
                           }
                           placeholder="State the takeaway clearly without overclaiming"
-                          className={`${inputBase} resize-y text-xs leading-relaxed border-[#CBD5E1]`}
+                          className={`${inputBase} resize-y text-xs leading-relaxed border-line`}
                         />
                       </div>
                     </div>
@@ -1891,113 +1923,29 @@ export function EditorPanel({
                     />
                   )}
 
+                  <BlockLayoutControls
+                    block={block}
+                    update={(updater) => onUpdateBlock(block.id, updater)}
+                  />
+
                   {bIssues.map((issue, iIdx) => (
                     <p
                       key={iIdx}
-                      className="flex items-center gap-1.5 text-xs font-medium text-[#B42318]"
+                      className="flex items-center gap-1.5 text-xs font-medium text-danger"
                     >
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>{issue.message}</span>
                     </p>
                   ))}
+                  </div>
                 </article>
               );
             })}
           </div>
         )}
 
-        {/* Add block controls */}
-        <div className="pt-1">
-          <span className="block text-[11px] font-semibold text-[#526273] mb-2">
-            Add block
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {ADD_BLOCK_OPTIONS.map((opt) => (
-              <button
-                key={opt.type}
-                type="button"
-                onClick={() => onAddBlock(opt.type)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold border border-[#CBD5E1] bg-white text-[#19232C] hover:border-[#19232C] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#19232C]"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{opt.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+
       </section>
-
-      <hr className="border-[#E2E8F0]" />
-
-      {/* Optional Footer Notes */}
-      <section aria-labelledby="section-footer-notes" className="space-y-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 id="section-footer-notes" className="text-sm font-bold tracking-tight text-[#19232C]">
-            Footer notes
-          </h2>
-          <span className="text-[11px] text-[#64748B]">Leave blank to hide</span>
-        </div>
-
-        <div>
-          <label htmlFor="field-takeaway" className="block text-xs font-semibold text-[#334155] mb-1">
-            Takeaway <span className="font-normal text-[#64748B]">(optional)</span>
-          </label>
-          <textarea
-            id="field-takeaway"
-            rows={2}
-            value={state.takeaway ?? ''}
-            onChange={(e) => onMetaChange({ takeaway: e.target.value })}
-            placeholder="One crisp takeaway line"
-            className={`${inputBase} resize-y text-xs leading-relaxed ${borderClass(Boolean(takeawayIssue))}`}
-          />
-          {takeawayIssue && (
-            <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#B42318]">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{takeawayIssue.message}</span>
-            </p>
-          )}
-        </div>
-
-        <div>
-          <label htmlFor="field-question" className="block text-xs font-semibold text-[#334155] mb-1">
-            Question prompt <span className="font-normal text-[#64748B]">(optional)</span>
-          </label>
-          <input
-            id="field-question"
-            type="text"
-            value={state.question ?? ''}
-            onChange={(e) => onMetaChange({ question: e.target.value })}
-            placeholder="Invite replies without adding blank space"
-            className={`${inputBase} h-9 text-xs ${borderClass(Boolean(questionIssue))}`}
-          />
-          {questionIssue && (
-            <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#B42318]">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{questionIssue.message}</span>
-            </p>
-          )}
-        </div>
-
-        <div>
-          <label htmlFor="field-source" className="block text-xs font-semibold text-[#334155] mb-1">
-            Source <span className="font-normal text-[#64748B]">(optional)</span>
-          </label>
-          <input
-            id="field-source"
-            type="text"
-            value={state.source}
-            onChange={(e) => onMetaChange({ source: e.target.value })}
-            placeholder="Docs or benchmark reference"
-            className={`${inputBase} h-9 text-xs ${borderClass(Boolean(sourceIssue))}`}
-          />
-          {sourceIssue && (
-            <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#B42318]">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{sourceIssue.message}</span>
-            </p>
-          )}
-        </div>
-      </section>
-    </div>
+    </>
   );
 }
