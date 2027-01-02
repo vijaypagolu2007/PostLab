@@ -1,0 +1,28 @@
+name = "postlab-analytics"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[vars]
+ANALYTICS_ENABLED = "true"
+ALLOWED_ORIGINS = "https://post-lab-amber.vercel.app"
+RETENTION_DAYS = "90"
+MAX_EVENTS_PER_VISITOR_PER_MINUTE = "30"
+MAX_DAILY_EVENTS = "2000"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "postlab-analytics"
+# Replace with the database_id printed by:
+#   wrangler d1 create postlab-analytics
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[ratelimits]]
+name = "INGEST_RATE_LIMITER"
+# Positive integer unique within your Cloudflare account. Change if you reuse it.
+namespace_id = "18473"
+
+[ratelimits.simple]
+limit = 60
+period = 60

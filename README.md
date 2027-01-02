@@ -73,6 +73,15 @@ With npm, replace `bun run` with `npm run` in the table. Stop the development se
 2. Keep the existing `bun.lock`. Set the install command to `bun install --frozen-lockfile --ignore-scripts`, the build command to `bun run build` and the output directory to `dist`.
 3. Select **Deploy**. No API key or environment variables are required.
 
+## Privacy-first analytics (optional)
+
+The default build needs no environment variables and makes no analytics requests. Optional product analytics is a separate TypeScript Cloudflare Worker with a D1 database in [`analytics/`](analytics), disabled unless the production build is configured and each visitor chooses **Allow analytics**. **Privacy** in the editor header opens the consent and opt-out dialog, also offered by the first-visit banner.
+
+- Only `visit`, `export_png` and `export_svg` events are sent. Exports are reported after a download completes. A request contains only a random visitor UUID and event UUID; drafts, text, artwork, images, file names, URLs, referrer and cookies are not sent. The Worker hashes the visitor ID, does not log requests and stores no IP or user-agent fields.
+- Declining, **Turn off analytics**, local development and preview deployments collect nothing. Editing, local saving and PNG/SVG exports never wait for analytics.
+- Metrics estimate browsers, not people. Pseudonymous rows expire after 90 days by default while identifier-free daily totals remain for [dashboard queries](analytics/queries/dashboard.sql). There is no public stats endpoint.
+- Setup, deployment, metric definitions, quotas, security limits and rollback are documented in [docs/analytics.md](docs/analytics.md). The root `package.json` and `bun.lock` are untouched; Worker dependencies live only in `analytics/`.
+
 ## How rendering works
 
 React owns the active preset and its typed blocks. A single layout engine measures text, calculates chart geometry and image placement, and produces a list of drawing instructions. The preview and both downloads use those positions, so they share line breaks and spacing.
@@ -106,7 +115,16 @@ The UI uses React, TypeScript, Tailwind CSS and Lucide. Vite bundles the applica
 
 ## Testing
 
-The [block sizing suite](src/lib/blockLayout.test.ts) checks resizing, resets, chart labels and saved settings. The [layout suite](src/lib/quizLayout.test.ts) covers presets, themes, wrapping, chart scales, image placement, font validation and SVG output. The [persistence suite](src/lib/persistence.test.ts) covers reloads, stale tabs, failed saves, shared assets and fallback storage.
+The [block sizing suite](src/lib/blockLayout.test.ts) checks resizing, resets, chart labels and saved settings. The [layout suite](src/lib/quizLayout.test.ts) covers presets, themes, wrapping, chart scales, image placement, font validation and SVG output. The [persistence suite](src/lib/persistence.test.ts) covers reloads, stale tabs, failed saves, shared assets and fallback storage. The [analytics suite](src/lib/analytics.test.ts) covers fail-closed configuration, consent gating, visitor rotation, opt-out, bounded retries, offline queueing and inert disabled behavior.
+
+The optional Worker has its own isolated tests and typecheck:
+
+```bat
+cd analytics
+npm ci --ignore-scripts
+npm test
+npm run typecheck
+```
 
 ### Browser verification
 
@@ -119,6 +137,6 @@ set "NODE_PATH=%TEMP%\postlab-qa\node_modules"
 node --test --test-concurrency=1 "tests/*.browser.cjs"
 ```
 
-The browser checks cover real downloads, local imports, shared images, draft conflicts, quota errors, keyboard focus, system appearance and responsive layouts. Test data stays in an isolated browser context. Native text-field undo and redo depend on the browser. Block changes have no undo history.
+The browser checks cover real downloads, local imports, shared images, draft conflicts, quota errors, keyboard focus, system appearance and responsive layouts. The [analytics browser checks](tests/analytics.browser.cjs) additionally build an enabled bundle in a temporary folder and simulate a production origin with an intercepted analytics endpoint; they do not modify `dist/` or contact Cloudflare. Test data stays in an isolated browser context. Native text-field undo and redo depend on the browser. Block changes have no undo history.
 
 See the [release checks](docs/release-checks.md) for the tested environment, measured results and coverage limits.

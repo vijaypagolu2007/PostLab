@@ -10,17 +10,34 @@ interface ExportBarProps {
   doc: LayoutDocument;
   exportLabel: string;
   customFonts: CustomFontRecord[];
+  onExportComplete?: (format: 'png' | 'svg') => void;
 }
 
-export function ExportBar({ assetBlocker, loading, doc, exportLabel, customFonts }: ExportBarProps) {
+export function ExportBar({
+  assetBlocker,
+  loading,
+  doc,
+  exportLabel,
+  customFonts,
+  onExportComplete,
+}: ExportBarProps) {
   const [busy, setBusy] = useState<'png' | 'svg' | null>(null);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+
+  const notifyExport = (format: 'png' | 'svg') => {
+    try {
+      onExportComplete?.(format);
+    } catch {
+      // Reporting must never change export success or failure.
+    }
+  };
 
   const handleDownloadPng = async () => {
     setNotice(null);
     setBusy('png');
     try {
       await downloadLayoutPng(doc, exportLabel, customFonts);
+      notifyExport('png');
       setNotice({
         kind: 'success',
         text: 'Downloaded PNG (1080 × 1350).',
@@ -40,6 +57,7 @@ export function ExportBar({ assetBlocker, loading, doc, exportLabel, customFonts
     setBusy('svg');
     try {
       await downloadLayoutSvg(doc, exportLabel, customFonts);
+      notifyExport('svg');
       setNotice({
         kind: 'success',
         text: 'Downloaded SVG.',

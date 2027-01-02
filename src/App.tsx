@@ -6,6 +6,8 @@ import { ArtboardPreview } from './components/ArtboardPreview';
 import { EditorPanel } from './components/EditorPanel';
 import { ExportBar } from './components/ExportBar';
 import { PreviewToolbar } from './components/PreviewToolbar';
+import { PrivacyButton, PrivacyControls } from './components/PrivacyControls';
+import { useAnalytics } from './lib/analytics';
 import {
   deleteCustomFont,
   getCustomFontId,
@@ -58,6 +60,8 @@ export default function App() {
   const [storedImages, setStoredImages] = useState<ImageRecord[]>([]);
   const [loadedFontKey, setLoadedFontKey] = useState<string>('');
   const [exporting, setExporting] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const analytics = useAnalytics();
   const [page, setPage] = useState<'Blocks' | 'Design' | 'Details'>('Blocks');
   const [sheet, setSheet] = useState<'closed' | 'open' | 'large'>('closed');
   const inspector = useRef<HTMLDivElement>(null);
@@ -405,12 +409,19 @@ export default function App() {
           select={id => { handleSelectPreset(id); setPage('Blocks'); inspector.current?.scrollTo(0, 0); }} />
         <div className="studio-actions">
           {!warning && <span className="save-state"><Check size={15} />{!assetsReady ? 'Loading…' : hasSaved ? 'Saved locally' : 'Local drafts'}</span>}
+          <PrivacyButton client={analytics.client} onClick={() => setPrivacyOpen(true)} />
           <EditorAppearance />
           <button className="primary" aria-label="Export" aria-haspopup="dialog" onClick={() => setExporting(true)}>
             <Download size={17} /><span>Export</span>
           </button>
         </div>
       </header>
+      <PrivacyControls
+        client={analytics.client}
+        open={privacyOpen}
+        onOpen={() => setPrivacyOpen(true)}
+        onClose={() => setPrivacyOpen(false)}
+      />
       {warning && <div role="alert" className="save-error">{warning}</div>}
       {doc.issues.length > 0 && (
         <button className="save-error" onClick={() => setExporting(true)}>
@@ -420,7 +431,14 @@ export default function App() {
       {exporting && (
         <Modal title="Export post" close={() => setExporting(false)}>
           <p>1080 × 1350 px · 4:5 portrait</p>
-          <ExportBar assetBlocker={assetBlocker} loading={!assetsReady || loadedFontKey !== fontKey} doc={doc} exportLabel={exportLabel} customFonts={customFonts} />
+          <ExportBar
+            assetBlocker={assetBlocker}
+            loading={!assetsReady || loadedFontKey !== fontKey}
+            doc={doc}
+            exportLabel={exportLabel}
+            customFonts={customFonts}
+            onExportComplete={analytics.trackExport}
+          />
         </Modal>
       )}
       <main className="workspace" data-sheet={sheet}>
