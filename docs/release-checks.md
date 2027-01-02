@@ -32,6 +32,30 @@ An earlier timing run missed one first-paint entry. Both viewport series were re
 
 [Desktop example](screenshots/charts.png) · [Phone example](screenshots/mobile.png)
 
+## Privacy-first analytics verification
+
+Added on `feature/privacy-first-analytics`, based on `origin/main` at `3510d38`. Local Windows verification only: nothing was committed, pushed, deployed or connected to a Cloudflare account or remote database. Node 24.14.1, npm 11.11.0, Wrangler 4.177.0, Playwright Core 1.61.1 and local Chrome were used.
+
+| Check | Result |
+| --- | --- |
+| Root Node tests (`npm test`) | 70 passed, 0 failed (54 existing + 16 analytics) |
+| Worker tests (`npm test` in `analytics/`) | 29 passed, 0 failed, including the migration applied through a temporary local Wrangler D1 database |
+| TypeScript (`npm run typecheck` at root and in `analytics/`) | Passed |
+| Production build (`npm run build`) | Passed; default disabled bundle 428.56 kB JS and 124.17 kB CSS, gzip 127.85 kB and 40.69 kB |
+| Chrome browser tests (`node --test --test-concurrency=1 "tests/*.browser.cjs"`) | 27 passed, 0 failed (22 existing + 5 analytics) |
+| Wrangler dry-run (`npx wrangler deploy --dry-run` in `analytics/`) | Passed; 9.65 KiB upload (3.08 KiB gzip), with D1, rate-limit and variable bindings resolved using the placeholder database ID |
+| Worker audits (`npm audit` and `npm audit --omit=dev` in `analytics/`) | 0 vulnerabilities after overriding Miniflare's `ws` dependency to 8.23.4 |
+
+The 16 analytics Node tests cover fail-closed production configuration, the inert disabled client, consent storage, visitor ID rotation, opt-out and fresh re-allow, bounded retry with stable event IDs, 4xx/429 handling, offline queueing, queue limits and storage/randomness/listener failures. The 29 Worker tests cover schema, indexes, triggers and views, deduplication across retries and concurrent tabs, daily/cumulative metrics, retention purging, per-visitor and global limits, rate-limiter success/failure, malformed and unauthorized requests, CORS and D1 failure handling. The five browser tests verify the default disabled build, consent-gated exact payloads, successful and failed PNG/SVG exports, opt-out across reloads and re-allow with a new ID, offline export and retry behavior, and responsive privacy UI at 100% and 200% text.
+
+### Analytics verification limits
+
+- Most Worker tests call `handleRequest` through an in-process `node:sqlite` adapter that applies the real migration and mirrors D1 batch transactions; a separate test applies the same migration with local Wrangler D1. Live Cloudflare D1 behavior, the optional Rate Limiting binding and the D1 dashboard console were not exercised.
+- No Worker was deployed. Endpoint CORS and preflight responses are covered by Worker tests, but the browser suite fulfills intercepted analytics requests and Playwright did not expose the browser's preflight `OPTIONS` request. Verify the live preflight with the `curl` command in [analytics.md](analytics.md#post-deployment-verification) after deployment.
+- The enabled browser bundle is built in a temporary directory, leaving `dist/` as the default disabled build. No real Cloudflare network calls, live bot traffic or physical devices were tested; counts remain estimates as described in [analytics.md](analytics.md).
+- Root `package.json` and `bun.lock` are unchanged. Worker dev dependencies are isolated in `analytics/` via `package-lock.json`; the Worker has no runtime dependencies. Wrangler 4.177.0 currently pins Miniflare 5.20261217.1, which pins `ws` 8.23.1; `analytics/package.json` overrides only Miniflare's `ws` dependency to patched `ws` 8.23.4 until an upstream release updates it. No performance benchmark was run for the analytics addition.
+- On the dependency-audit rerun, the browser suite passed with Microsoft Edge 159.0.4402.78 because the previously used local Chrome binary was no longer installed; a temporary launch-channel shim was used without changing repository test files.
+
 ## Limits
 
 No physical devices, touch keyboards, screen readers, Safari or Firefox were tested. Root font scaling approximates enlarged text. Local performance measurements exclude public network delivery and real-device throttling. A registry audit covers known advisories only. Keep one editing tab open. Cross-tab conflict checks protect stale snapshots but simultaneous localStorage writes are not transactional. See [storage and sharing](../README.md#storage-and-sharing) for browser-origin isolation, crop privacy, font licensing and SVG viewer limitations.

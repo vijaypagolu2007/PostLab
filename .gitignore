@@ -8,3 +8,7 @@ coverage/
 !.env.example
 
 .aistudio/
+
+# Local Cloudflare Wrangler state for the analytics Worker.
+.wrangler/
+analytics/.wrangler/
